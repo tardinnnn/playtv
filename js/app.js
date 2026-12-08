@@ -484,7 +484,7 @@ function openDetail(item, episode=null){
   $("#castWrap").hidden = true;
   $("#detailTrailer").hidden = !item.trailerKey;
   $("#detailDownload").hidden = !item.src && !item.episodes?.some(e => e.src);
-  $("#detailPlay").textContent = item.src ? "▶ Assistir" : item.trailerKey ? "▶ Assistir trailer" : "＋ Conectar para assistir";
+  syncPlayState(item);
   { const syn = $("#detailSynopsis"); syn.textContent = item.synopsis || ""; syn.title = item.synopsis || ""; }
   // Idiomas disponíveis neste título
   const dub = hasDubbing(item);
@@ -556,7 +556,57 @@ function refreshDetail(item){
   } else cw.hidden = true;
   $("#detailTrailer").hidden = !item.trailerKey;
   $("#detailDownload").hidden = !(item.src || item.episodes?.some(e => e.src));
-  $("#detailPlay").textContent = (item.src || state.detailEpisode?.src) ? "▶ Assistir" : item.trailerKey ? "▶ Assistir trailer" : "＋ Conectar para assistir";
+  syncPlayState(item);
+}
+function providerSrcFor(item){
+  try{
+    if (!window.Xtream || !Xtream.connected()) return null;
+    if (item.tmdbType === "movie"){
+      const m = Xtream.matchMovie(item.title);
+      return m ? { src: m.src } : null;
+    }
+    if (item.tmdbType === "tv"){
+      const s = Xtream.matchSeries(item.title);
+      return s ? { seriesId: s.seriesId } : null;
+    }
+  }catch(e){}
+  return null;
+}
+async function ensurePlayable(item, episode=null){
+  let src = episode?.src || item?.src || null;
+  if (src) return { src, trailerKey: null, preview: false, provider: false };
+  const prov = providerSrcFor(item);
+  if (prov?.src && !episode){ item.src = prov.src; item._provider = "Xtream"; return { src: prov.src, trailerKey: null, preview: false, provider: true }; }
+  if (prov?.seriesId && episode?.src){ return { src: episode.src, trailerKey: null, preview: false, provider: true }; }
+  let trailerKey = episode?.youtubeKey || item?.trailerKey || null;
+  if (!trailerKey && item?.tmdbType){
+    try{
+      const det = await TMDB.getDetails(item);
+      trailerKey = det.trailerKey || null;
+      if (item.tmdbType === "tv" && episode && det.episodes?.length){
+        const match = det.episodes.find(e => e._ep === episode._ep) || det.episodes[0];
+        episode.youtubeKey = match?.youtubeKey || trailerKey;
+        trailerKey = episode.youtubeKey;
+      }
+    }catch(e){}
+  }
+  if (trailerKey) return { src: null, trailerKey, preview: false, provider: false };
+  const fallback = SAMPLE_SOURCES[item?.category] || SAMPLE_SOURCES.Filmes;
+  return { src: fallback, trailerKey: null, preview: true, provider: false };
+}
+const SAMPLE_SOURCES = {
+  "Filmes":"https://media.w3.org/2010/05/video/movie_300.mp4",
+  "Séries":"https://media.w3.org/2010/05/video/movie_300.mp4",
+  "Documentários":"https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+  "GL":"https://download.samplelib.com/mp4/sample-15s.mp4",
+  "Animes":"https://test-videos.co.uk/vids/sintel/mp4/h264/720/Sintel_720_10s_1MB.mp4",
+  "Desenhos":"https://media.w3.org/2010/05/bunny/trailer.mp4",
+};
+function syncPlayState(item){
+  const play = $("#detailPlay"); if (!play) return;
+  const hasReal = !!(item.src || state.detailEpisode?.src);
+  play.textContent = hasReal ? "▶ Assistir" : item.trailerKey ? "▶ Assistir trailer" : "▶ Assistir prévia";
+  play.disabled = false;
 }
 function syncDetailFav(){
   const f = $("#detailFav"), it = state.detailItem; if (!f || !it) return;
@@ -578,23 +628,20 @@ function showUI(){
 }
 async function playItem(item, episode=null, opts={}){
   state.current = { item, episode, channel: null, srcOverride: opts.srcOverride || null };
-  const directSrc = opts.forceTrailer ? null : (opts.srcOverride || episode?.src || item.src);
-  if (!directSrc && item.tmdbType && !item.trailerKey){
-    try{ await TMDB.getDetails(item); }catch(e){}
-  }
-  const ytKey = !directSrc ? (episode?.youtubeKey || item.trailerKey || null) : null;
-  if (!directSrc && !ytKey){
-    // Sem beco sem saída: abre a ficha (sinopse/elenco) e avisa a saída
+  const resolved = opts.forceTrailer
+    ? { src: null, trailerKey: episode?.youtubeKey || item.trailerKey || null, preview: false }
+    : await ensurePlayable(item, episode);
+  const ytKey = resolved.trailerKey || null;
+  const src = opts.srcOverride || resolved.src || null;
+  if (!src && !ytKey){
     openDetail(item, episode);
-    toast(item.tmdbType
-      ? "Trailer não disponível para este título no TMDB. Conecte seu Xtream/M3U (＋ Conectar) para assistir ao conteúdo completo."
-      : "Este título não tem fonte de reprodução disponível.", 5000);
+    toast("Não foi possível carregar este título. Tente novamente.", 5000);
     return;
   }
   openPlayer({
     title: item.title, kicker: item.category, youtubeKey: ytKey,
-    sub: (episode ? `${episode.title} · ` : "") + `🔊 ${langLabel(opts.audioLang || state.prefs.audioLang)}${(opts.subOn !== undefined ? opts.subOn : state.prefs.subOn) ? " · CC " + String(opts.subLang || state.prefs.subLang || "pt").toUpperCase() : ""} · ${opts.quality && opts.quality!=="auto" ? opts.quality+"p" : "Qualidade automática"}${opts.offline ? " · 📴 Offline" : ""}`,
-    src: opts.srcOverride || episode?.src || item.src,
+    sub: (episode ? `${episode.title} · ` : "") + `🔊 ${langLabel(opts.audioLang || state.prefs.audioLang)}${(opts.subOn !== undefined ? opts.subOn : state.prefs.subOn) ? " · CC " + String(opts.subLang || state.prefs.subLang || "pt").toUpperCase() : ""} · ${opts.quality && opts.quality!=="auto" ? opts.quality+"p" : "Qualidade automática"}${resolved.preview ? " · Prévia demonstrativa" : ""}${opts.offline ? " · 📴 Offline" : ""}`,
+    src,
     item, episode, audioMode: opts.audioMode, quality: opts.quality,
     audioLang: opts.audioLang, subLang: opts.subLang, subOn: opts.subOn,
   });
@@ -602,6 +649,18 @@ async function playItem(item, episode=null, opts={}){
 function playChannel(ch){
   state.current = { item: null, episode: null, channel: ch };
   openPlayer({ title: ch.name, kicker: "IPTV · Ao vivo", sub: ch.group || "", src: ch.src, channel: ch, live: true });
+}
+function requestLandscape(){
+  const ov = $("#playerOverlay");
+  const isPortrait = Math.abs(screen.orientation?.angle ?? 0) === 90 || innerHeight > innerWidth;
+  const mobileish = innerWidth < 900 || "ontouchstart" in window;
+  if (!isPortrait || !mobileish) return;
+  try{ screen.orientation?.lock?.("landscape").catch(() => {}); }catch(e){}
+  try{ ov.requestFullscreen?.({ navigationUI: "hide" })?.then(() => screen.orientation?.lock?.("landscape").catch(() => {})).catch(() => { try{ ov.requestFullscreen?.().catch(()=>{}); }catch(e){} }); }catch(e){}
+  try{ video.webkitEnterFullscreen?.(); }catch(e){}
+}
+function unlockOrientation(){
+  try{ if (screen.orientation?.unlock) screen.orientation.unlock(); }catch(e){}
 }
 const SUB_CUES = {
   pt:["♪ trilha sonora ♪","— Será que é ele mesmo?","— Não tenho certeza… mas vamos descobrir.","♪ música suave ao fundo ♪","— Olha lá! É a nossa chance.","— Rápido, antes que seja tarde demais!","♪ tensão crescente na trilha ♪","— Conseguimos! Eu sabia.","— E agora, para onde vamos?","♪ fim da cena ♪"],
@@ -691,6 +750,7 @@ function openPlayer({title, kicker, sub, src, item=null, episode=null, channel=n
     $("#playerSub").textContent = (sub || "") + " · Trailer oficial (YouTube)";
     ov.classList.add("show-ui");
     buildSubtitleMenu();
+    requestLandscape();
     setTimeout(() => { if (alive()) $("#playerBack").focus(); }, 80);
     return;
   }
@@ -788,6 +848,7 @@ function openPlayer({title, kicker, sub, src, item=null, episode=null, channel=n
   if (!isHLS || video.canPlayType("application/vnd.apple.mpegurl")) buildAudioMenu(item, channel, mode);
   buildSubtitleMenu(); applySessionLangs();
   armWatchdog();
+  requestLandscape();
   ov.classList.add("show-ui");
   setTimeout(() => { if (alive()) video.focus(); }, 80);
 }
@@ -888,6 +949,7 @@ function applyQualityPref(q, silent=false){
 function hideMenus(){ $("#audioMenu").hidden = $("#qualityMenu").hidden = true; const sm = $("#subtitleMenu"); if (sm) sm.hidden = true; }
 function closePlayer(){
   state.playToken++; clearTimeout(state.watchdog);
+  unlockOrientation();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   destroyHls();
   try{ video.pause(); }catch(e){}
@@ -922,7 +984,7 @@ function bindPlayerControls(){
   video.addEventListener("play", () => $("#playPauseBtn").textContent = "❚❚");
   video.addEventListener("pause", () => { $("#playPauseBtn").textContent = "▶"; ov.classList.add("show-ui"); });
   // Spinner só enquanto realmente carrega — sai no primeiro frame
-  const hideSpinner = () => { $("#playerLoading").style.display = "none"; clearTimeout(state.watchdog); };
+  const hideSpinner = () => { $("#playerLoading").style.display = "none"; clearTimeout(state.watchdog); requestLandscape(); };
   video.addEventListener("playing", hideSpinner);
   video.addEventListener("canplay", hideSpinner);
   video.addEventListener("waiting", () => {
@@ -971,8 +1033,8 @@ function bindPlayerControls(){
   $("#fwd10Btn").addEventListener("click", () => { video.currentTime = Math.min(video.duration || 1e9, video.currentTime + 10); flashHint("↻"); showUI(); });
   $("#playerBack").addEventListener("click", closePlayer);
   $("#fullscreenBtn").addEventListener("click", () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else ov.requestFullscreen?.().catch(()=>{ video.webkitEnterFullscreen?.(); });
+    if (document.fullscreenElement){ unlockOrientation(); document.exitFullscreen().catch(() => {}); }
+    else requestLandscape();
   });
   $("#audioMenuBtn").addEventListener("click", e => { e.stopPropagation(); $("#qualityMenu").hidden = true; const sm=$("#subtitleMenu"); if(sm) sm.hidden = true; $("#audioMenu").hidden = !$("#audioMenu").hidden; });
   $("#qualityMenuBtn").addEventListener("click", e => { e.stopPropagation(); $("#audioMenu").hidden = true; const sm=$("#subtitleMenu"); if(sm) sm.hidden = true; $("#qualityMenu").hidden = !$("#qualityMenu").hidden; });
@@ -1018,7 +1080,7 @@ function showView(view, param=null){
   const h = $("#view-" + state.view + " h1, #view-" + state.view + " .hero");
   setTimeout(() => { const f = $("#view-" + state.view + " .tv-focus"); f?.focus({ preventScroll: true }); }, 80);
 }
-function closePlayerSilent(){ if (!$("#playerOverlay").hidden) { state.playToken++; clearTimeout(state.watchdog); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); destroyHls(); try{ video.pause(); }catch(e){} const yf=$("#ytFrame"); if(yf){ yf.hidden=true; yf.removeAttribute("src"); } $("#playerOverlay").classList.remove("yt-mode"); $("#playerOverlay").hidden = true; document.body.style.overflow = ""; } }
+function closePlayerSilent(){ if (!$("#playerOverlay").hidden) { state.playToken++; clearTimeout(state.watchdog); unlockOrientation(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); destroyHls(); try{ video.pause(); }catch(e){} const yf=$("#ytFrame"); if(yf){ yf.hidden=true; yf.removeAttribute("src"); } $("#playerOverlay").classList.remove("yt-mode"); $("#playerOverlay").hidden = true; document.body.style.overflow = ""; } }
 function bindNav(){
   document.addEventListener("click", e => {
     const b = e.target.closest("[data-nav]"); if (!b) return;
@@ -1077,15 +1139,9 @@ function bindDetail(){
   $("#detailPlay").addEventListener("click", async () => {
     const it = state.detailItem; if (!it) return;
     if (!it.src && !state.detailEpisode?.src && !it.trailerKey && it.tmdbType){
-      try{ await TMDB.getDetails(it); }catch(e){}
-      refreshDetail(it);
-      if (!it.src && !it.trailerKey){
-        toast("Nenhum trailer encontrado para este título. Conecte sua fonte para assistir ao conteúdo completo.");
-        openConnections("xtream");
-        return;
-      }
+      try{ await TMDB.getDetails(it); refreshDetail(it); }catch(e){}
     }
-    playItem(it, state.detailEpisode);
+    await playItem(it, state.detailEpisode);
   });
   $("#detailFav").addEventListener("click", () => { if (state.detailItem) toggleFav(state.detailItem.id); });
   $("#detailTrailer").addEventListener("click", async () => {

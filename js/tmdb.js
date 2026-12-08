@@ -144,6 +144,10 @@ const TMDB = {
         || vids.find(v => v.type === "Trailer")
         || vids.find(v => v.type === "Teaser" && v.official)
         || vids.find(v => v.type === "Teaser")
+        || vids.find(v => v.type === "Clip" && v.official)
+        || vids.find(v => v.type === "Clip")
+        || vids.find(v => v.type === "Featurette" && v.official)
+        || vids.find(v => v.type === "Featurette")
         || vids[0] || null;
   },
   async getDetails(item){
