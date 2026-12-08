@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b10">
+<meta name="description" content="PLAYTV — streaming e IPTV multiplataforma para Smart TV, celular e notebook. Filmes, séries, documentários, GL, animes, desenhos e canais ao vivo.">
+<title>PLAYTV — Filmes, Séries, Animes e Canais ao Vivo</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon.svg">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Ir para o conteúdo</a>
+
+<!-- ══════════ TOP BAR ══════════ -->
+<header id="topbar">
+  <div class="topbar-inner">
+    <a class="logo tv-focus" href="#" data-nav="home" aria-label="PLAYTV — Início">
+      <span class="logo-mark" aria-hidden="true">▶</span>
+      <span class="logo-text">PLAY<em>TV</em></span>
+    </a>
+
+    <nav class="main-nav" id="mainNav" aria-label="Categorias">
+      <button class="nav-btn tv-focus is-active" data-nav="home">Início</button>
+      <button class="nav-btn tv-focus" data-nav="category:Filmes">Filmes</button>
+      <button class="nav-btn tv-focus" data-nav="category:Séries">Séries</button>
+      <button class="nav-btn tv-focus" data-nav="category:Documentários">Documentários</button>
+      <button class="nav-btn tv-focus" data-nav="category:GL">GL</button>
+      <button class="nav-btn tv-focus" data-nav="category:Animes">Animes</button>
+      <button class="nav-btn tv-focus" data-nav="category:Desenhos">Desenhos</button>
+      <button class="nav-btn tv-focus" data-nav="live">Canais ao Vivo</button>
+      <button class="nav-btn tv-focus" data-nav="downloads">Meus Downloads <span class="badge" id="dlBadge" hidden>0</span></button>
+      <button class="nav-btn tv-focus" data-nav="favorites">Favoritos</button>
+    </nav>
+
+    <div class="top-actions">
+      <button id="tvModeBtn" class="icon-btn tv-focus" title="Modo TV (interface ampliada para controle remoto)" aria-pressed="false">📺</button>
+      <button id="searchToggle" class="icon-btn tv-focus" aria-label="Buscar">🔍</button>
+      <button id="iptvBtn" class="btn tv-focus btn-primary hide-sm">＋ Conectar</button>
+    </div>
+  </div>
+
+  <div class="search-row" id="searchRow" hidden>
+    <label class="search-box">
+      <span aria-hidden="true">🔍</span>
+      <input id="searchInput" type="search" placeholder="Buscar filmes, séries, animes, canais…" autocomplete="off" aria-label="Buscar no catálogo">
+      <button id="searchClear" class="icon-btn" aria-label="Limpar busca">✕</button>
+    </label>
+    <div class="quick-tags" id="quickTags" aria-label="Buscas populares"></div>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+
+  <!-- ══════════ VIEW: HOME ══════════ -->
+  <section id="view-home" class="view is-active">
+    <div class="hero" id="hero" aria-roledescription="carousel" aria-label="Destaques">
+      <div class="hero-slide is-active" data-hero="0"></div>
+      <div class="hero-slide" data-hero="1"></div>
+      <div class="hero-slide" data-hero="2"></div>
+      <div class="hero-shade"></div>
+      <div class="hero-content" id="heroContent"></div>
+      <button class="hero-arrow prev tv-focus" id="heroPrev" aria-label="Destaque anterior">‹</button>
+      <button class="hero-arrow next tv-focus" id="heroNext" aria-label="Próximo destaque">›</button>
+      <div class="hero-dots" id="heroDots" role="tablist" aria-label="Selecionar destaque"></div>
+      <div class="hero-brand">PLAYTV <span>ORIGINAL</span></div>
+    </div>
+
+    <div id="tmdbBanner" class="tmdb-banner" hidden>
+      <div>
+        <strong>🎬 Catálogo real com TMDB</strong>
+        <p>Conecte sua chave gratuita do The Movie Database para carregar filmes, séries, documentários, GL, animes e desenhos reais — pôsteres oficiais, trailers, sinopses, elenco e notas.</p>
+      </div>
+      <button class="btn btn-primary tv-focus" id="tmdbBannerBtn">Conectar TMDB grátis</button>
+    </div>
+
+    <div id="continueRowWrap" class="row-wrap" hidden>
+      <h2 class="row-title">Continuar assistindo</h2>
+      <div class="row-scroll" id="continueRow"></div>
+    </div>
+
+    <div id="homeRows"></div>
+
+    <section class="iptv-banner">
+      <div>
+        <h2>Tem sua própria lista IPTV?</h2>
+        <p>Importe uma URL M3U ou um arquivo <code>.m3u</code> e seus canais aparecem em <strong>Canais ao Vivo</strong> — na TV, no celular e no notebook, sem instalar nada.</p>
+      </div>
+      <button class="btn btn-primary tv-focus" id="iptvBtn2">Adicionar lista M3U</button>
+    </section>
+  </section>
+
+  <!-- ══════════ VIEW: CATEGORY / GRID ══════════ -->
+  <section id="view-grid" class="view">
+    <div class="page-head">
+      <h1 id="gridTitle">Filmes</h1>
+      <p id="gridCount"></p>
+      <div class="page-tools">
+        <label>Ordenar
+          <select id="sortSelect" class="select tv-focus">
+            <option value="relevance">Relevância</option>
+            <option value="title">Título (A–Z)</option>
+            <option value="year">Mais recentes</option>
+            <option value="rating">Melhor avaliação</option>
+          </select>
+        </label>
+        <label>Filtro
+          <select id="filterAudio" class="select tv-focus">
+            <option value="">Todos os áudios</option>
+            <option value="dublado">Com dublagem PT</option>
+            <option value="legendado">Com legenda PT</option>
+          </select>
+        </label>
+        <label>País
+          <select id="filterCountry" class="select tv-focus">
+            <option value="">Todos</option>
+            <option value="BR">🇧🇷 Brasil</option>
+            <option value="INT">🌎 Internacional</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="poster-grid" id="posterGrid"></div>
+    <p class="empty" id="gridEmpty" hidden>Nada por aqui ainda nesta categoria.</p>
+  </section>
+
+  <!-- ══════════ VIEW: LIVE ══════════ -->
+  <section id="view-live" class="view">
+    <div class="page-head">
+      <div>
+        <h1><span class="live-dot" aria-hidden="true"></span> Canais ao Vivo</h1>
+        <p id="liveCount"></p>
+      </div>
+      <div class="page-tools">
+        <button class="btn tv-focus" id="iptvBtn3">+ Importar M3U</button>
+        <button class="btn tv-focus" id="clearIptvBtn" hidden>Remover minha lista</button>
+      </div>
+    </div>
+    <div class="channel-grid" id="channelGrid"></div>
+    <p class="empty" id="liveEmpty" hidden>Nenhum canal encontrado.</p>
+  </section>
+
+  <!-- ══════════ VIEW: DOWNLOADS ══════════ -->
+  <section id="view-downloads" class="view">
+    <div class="page-head">
+      <h1>Meus Downloads</h1>
+      <p>Conteúdo baixado para assistir offline, neste dispositivo.</p>
+    </div>
+    <div id="downloadList" class="download-list"></div>
+    <div class="empty-box" id="downloadsEmpty">
+      <div class="empty-icon">⬇</div>
+      <h2>Nenhum download ainda</h2>
+      <p>Abra um filme, série ou anime e toque em <strong>Baixar</strong> para assistir offline depois — inclusive sem internet.</p>
+      <button class="btn btn-primary tv-focus" data-nav="home">Explorar o catálogo</button>
+    </div>
+  </section>
+
+  <!-- ══════════ VIEW: FAVORITES ══════════ -->
+  <section id="view-favorites" class="view">
+    <div class="page-head"><h1>Meus Favoritos</h1><p>Sua lista pessoal, salva neste dispositivo.</p></div>
+    <div class="poster-grid" id="favGrid"></div>
+    <div class="empty-box" id="favEmpty" hidden>
+      <div class="empty-icon">♥</div>
+      <h2>Nenhum favorito ainda</h2>
+      <p>Toque no ♥ em qualquer capa para guardar aqui.</p>
+    </div>
+  </section>
+
+  <!-- ══════════ VIEW: SEARCH ══════════ -->
+  <section id="view-search" class="view">
+    <div class="page-head"><h1>Resultados para “<span id="searchTerm"></span>”</h1><p id="searchCount"></p></div>
+    <div class="poster-grid" id="searchGrid"></div>
+    <p class="empty" id="searchEmpty" hidden>Nenhum título encontrado. Tente outro nome ou explore as categorias.</p>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="footer-logo">PLAY<em>TV</em></div>
+  <p>Streaming multiplataforma — Smart TV · Celular · Notebook</p>
+  <p class="footer-note">Catálogo demonstrativo com streams públicos de teste. Importe sua lista M3U em “Minha IPTV” para assistir aos seus canais. Downloads ficam salvos neste dispositivo.</p>
+</footer>
+
+<!-- Bottom nav (celular) -->
+<nav class="bottom-nav" aria-label="Navegação principal">
+  <button class="bnav-btn tv-focus is-active" data-nav="home"><span>⌂</span>Início</button>
+  <button class="bnav-btn tv-focus" data-nav="category:Filmes"><span>🎬</span>Filmes</button>
+  <button class="bnav-btn tv-focus" data-nav="live"><span>📡</span>Ao Vivo</button>
+  <button class="bnav-btn tv-focus" data-nav="downloads"><span>⬇</span>Downloads</button>
+  <button class="bnav-btn tv-focus" data-nav="favorites"><span>♥</span>Favoritos</button>
+</nav>
+
+<!-- ══════════ DETAIL MODAL ══════════ -->
+<div class="overlay" id="detailOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+  <div class="detail-card" id="detailCard">
+    <button class="close-btn tv-focus" id="detailClose" aria-label="Fechar">✕</button>
+    <div class="detail-hero" id="detailHero">
+      <div class="detail-hero-art" id="detailArt"></div>
+      <div class="detail-hero-shade"></div>
+      <div class="detail-hero-info">
+        <span class="kicker" id="detailKicker">PLAYTV</span>
+        <h2 id="detailTitle"></h2>
+        <div class="meta-line" id="detailMeta"></div>
+        <p class="synopsis" id="detailSynopsis"></p>
+        <div class="detail-actions">
+          <button class="btn btn-primary btn-lg tv-focus" id="detailPlay">▶ Assistir</button>
+          <button class="btn btn-lg tv-focus" id="detailFav" aria-pressed="false">♡ Favoritar</button>
+          <button class="btn btn-lg tv-focus" id="detailDownload">⬇ Baixar</button>
+        </div>
+      </div>
+    </div>
+    <div class="detail-body">
+      <div class="pref-grid">
+        <label class="pref">
+          <span>Áudio</span>
+          <select id="detailAudioLang" class="select tv-focus" aria-label="Idioma do áudio">
+            <option value="pt">🇧🇷 Português (dublado)</option>
+            <option value="en">🇺🇸 English (dublagem)</option>
+            <option value="es">🇪🇸 Español (doblaje)</option>
+            <option value="fr">🇫🇷 Français (doublage)</option>
+            <option value="original">🔊 Áudio original</option>
+          </select>
+        </label>
+        <label class="pref">
+          <span>Legenda</span>
+          <select id="detailSubLang" class="select tv-focus" aria-label="Idioma da legenda">
+            <option value="off">Sem legenda</option>
+            <option value="pt">🇧🇷 Português</option>
+            <option value="en">🇺🇸 English</option>
+            <option value="es">🇪🇸 Español</option>
+            <option value="fr">🇫🇷 Français</option>
+          </select>
+        </label>
+        <label class="pref">
+          <span>Qualidade do vídeo</span>
+          <select id="detailQuality" class="select tv-focus" aria-label="Qualidade do vídeo">
+            <option value="auto">Automática (recomendada)</option>
+            <option value="1080">1080p Full HD</option>
+            <option value="720">720p HD</option>
+            <option value="480">480p</option>
+            <option value="360">360p (economiza dados)</option>
+          </select>
+        </label>
+      </div>
+      <div id="episodeWrap" hidden>
+        <h3 id="episodeTitle">Episódios</h3>
+        <div class="episode-list" id="episodeList"></div>
+      </div>
+      <div id="castWrap" hidden>
+        <h3>Elenco principal</h3>
+        <div class="cast-chips" id="castChips"></div>
+      </div>
+      <div class="more-like">
+        <h3>Você também pode gostar</h3>
+        <div class="row-scroll compact" id="moreLikeRow"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ PLAYER ══════════ -->
+<div class="player-overlay" id="playerOverlay" hidden role="dialog" aria-modal="true" aria-label="Player de vídeo">
+  <iframe id="ytFrame" class="yt-frame" hidden title="Trailer oficial" frameborder="0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  <video id="video" class="tv-focus" playsinline webkit-playsinline preload="auto"></video>
+  <div class="player-top">
+    <button class="icon-btn tv-focus" id="playerBack" aria-label="Voltar">‹ Voltar</button>
+    <div class="player-title-wrap">
+      <p class="player-kicker" id="playerKicker">PLAYTV</p>
+      <h2 id="playerTitle"></h2>
+      <p class="player-sub" id="playerSub"></p>
+    </div>
+    <span class="live-badge" id="liveBadge" hidden>● AO VIVO</span>
+  </div>
+
+  <div class="player-center-hint" id="centerHint" aria-hidden="true"></div>
+
+  <div class="player-controls" id="playerControls">
+    <div class="seek-row">
+      <span class="time" id="timeCurrent">0:00</span>
+      <input type="range" id="seekBar" class="seek tv-focus" min="0" max="1000" value="0" aria-label="Posição no vídeo">
+      <span class="time" id="timeDuration">0:00</span>
+    </div>
+    <div class="control-row">
+      <div class="control-group">
+        <button class="icon-btn tv-focus" id="playPauseBtn" aria-label="Reproduzir ou pausar">▶</button>
+        <button class="icon-btn tv-focus" id="back10Btn" aria-label="Voltar 10 segundos">↺10</button>
+        <button class="icon-btn tv-focus" id="fwd10Btn" aria-label="Avançar 10 segundos">10↻</button>
+        <label class="volume-wrap">
+          <span aria-hidden="true">🔊</span>
+          <input type="range" id="volumeBar" class="volume tv-focus" min="0" max="100" value="80" aria-label="Volume">
+        </label>
+      </div>
+      <div class="control-group">
+        <div class="menu-wrap">
+          <button class="chip-btn tv-focus" id="audioMenuBtn" aria-haspopup="true">🔊 <span id="audioMenuLabel">Dublado PT</span> ▾</button>
+          <div class="pop-menu" id="audioMenu" hidden role="menu"></div>
+        </div>
+        <div class="menu-wrap">
+          <button class="chip-btn tv-focus" id="qualityMenuBtn" aria-haspopup="true">HD <span id="qualityMenuLabel">Auto</span> ▾</button>
+          <div class="pop-menu" id="qualityMenu" hidden role="menu"></div>
+        </div>
+        <div class="menu-wrap">
+          <button class="chip-btn tv-focus" id="subtitleBtn" aria-pressed="false" aria-haspopup="true">CC Desligado ▾</button>
+          <div class="pop-menu" id="subtitleMenu" hidden role="menu"></div>
+        </div>
+        <button class="chip-btn tv-focus" id="playerDownloadBtn">⬇ Baixar</button>
+        <button class="icon-btn tv-focus" id="fullscreenBtn" aria-label="Tela cheia">⛶</button>
+      </div>
+    </div>
+  </div>
+  <div class="player-loading" id="playerLoading"><div class="spinner"></div><p id="playerStatus">Preparando o stream…</p></div>
+  <div class="player-error" id="playerError" hidden>
+    <div style="font-size:46px" aria-hidden="true">📺</div>
+    <h3>Não foi possível reproduzir</h3>
+    <p id="playerErrorMsg">Este stream não respondeu. Verifique sua conexão e tente novamente.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+      <button class="btn btn-primary tv-focus" id="playerRetryBtn">↻ Tentar novamente</button>
+      <button class="btn tv-focus" id="playerErrorBack">‹ Voltar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ IPTV MODAL ══════════ -->
+<div class="overlay" id="iptvOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="iptvTitle">
+  <div class="modal-card">
+    <button class="close-btn tv-focus" data-close-iptv aria-label="Fechar">✕</button>
+    <span class="kicker">Fontes de conteúdo</span>
+    <h2 id="iptvTitle">Conectar</h2>
+    <div class="src-tabs" role="tablist" aria-label="Fonte de conteúdo">
+      <button class="src-tab tv-focus is-active" data-stab="tmdb" role="tab">🎬 TMDB</button>
+      <button class="src-tab tv-focus" data-stab="xtream" role="tab">📡 Xtream Codes</button>
+      <button class="src-tab tv-focus" data-stab="m3u" role="tab">📁 Lista M3U</button>
+    </div>
+
+    <div class="stab-panel" data-spanel="tmdb">
+      <p class="muted">Catálogo <strong>real</strong> do The Movie Database: filmes, séries, documentários, GL, animes e desenhos com pôsteres oficiais, trailers, elenco e notas. Pegue sua chave gratuita em <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener" style="color:#ff8a91;font-weight:700">themoviedb.org/settings/api</a> (conta grátis → “API Key (v3)” ou token v4).</p>
+      <label class="field-label" for="tmdbKeyInput">Chave de API do TMDB</label>
+      <input id="tmdbKeyInput" class="input tv-focus" style="width:100%" type="text" placeholder="Cole sua chave v3 ou token v4" autocomplete="off" spellcheck="false">
+      <div class="field-row" style="margin-top:12px">
+        <button class="btn btn-primary tv-focus" id="tmdbConnectBtn">Conectar e carregar catálogo</button>
+        <button class="btn tv-focus" id="tmdbDisconnectBtn" hidden>Desconectar</button>
+      </div>
+      <p class="muted small" id="tmdbStatus" role="status" style="margin-top:10px"></p>
+    </div>
+
+    <div class="stab-panel" data-spanel="xtream" hidden>
+      <p class="muted">Conecte seu painel <strong>Xtream Codes</strong> para carregar canais ao vivo do mundo todo, filmes e séries com os links reais de reprodução.</p>
+      <p class="muted small" style="margin-top:8px">Os 3 dados abaixo vêm da <strong>sua assinatura IPTV</strong> (mensagem do provedor). Se você <strong>não tem</strong> provedor Xtream, não preencha nada aqui — use a aba <strong>🎬 TMDB</strong> para o catálogo real com trailers.</p>
+      <label class="field-label" for="xtServer">Servidor</label>
+      <input id="xtServer" class="input tv-focus" style="width:100%" type="url" placeholder="http://seu-servidor:8080" autocomplete="off" spellcheck="false">
+      <label class="field-label" for="xtUser">Usuário</label>
+      <input id="xtUser" class="input tv-focus" style="width:100%" type="text" placeholder="Usuário do painel" autocomplete="off" spellcheck="false">
+      <label class="field-label" for="xtPass">Senha</label>
+      <input id="xtPass" class="input tv-focus" style="width:100%" type="password" placeholder="Senha do painel" autocomplete="off">
+      <div class="field-row" style="margin-top:12px">
+        <button class="btn btn-primary tv-focus" id="xtConnectBtn">Conectar Xtream</button>
+        <button class="btn tv-focus" id="xtDisconnectBtn" hidden>Desconectar</button>
+      </div>
+      <p class="muted small" id="xtStatus" role="status" style="margin-top:10px"></p>
+      <p class="muted small">A senha fica salva apenas neste navegador. Se o painel bloquear o navegador (CORS), use a aba Lista M3U com a URL .m3u do provedor.</p>
+    </div>
+
+    <div class="stab-panel" data-spanel="m3u" hidden>
+      <p class="muted">Cole a URL da sua playlist M3U ou envie o arquivo <code>.m3u</code>. Os canais são salvos neste dispositivo e aparecem em <strong>Canais ao Vivo</strong>.</p>
+      <label class="field-label" for="iptvUrl">URL da playlist</label>
+      <div class="field-row">
+        <input id="iptvUrl" class="input tv-focus" type="url" placeholder="https://seu-provedor/lista.m3u" autocomplete="off">
+        <button class="btn btn-primary tv-focus" id="iptvUrlBtn">Carregar</button>
+      </div>
+      <div class="divider"><span>ou</span></div>
+      <label class="dropzone tv-focus" id="dropzone" tabindex="0">
+        <input type="file" id="iptvFile" accept=".m3u,.m3u8,text/plain" hidden>
+        <span class="dropzone-icon">📁</span>
+        <strong>Enviar arquivo .m3u</strong>
+        <small>Arraste e solte aqui ou toque para escolher</small>
+        <small id="iptvFileName" class="muted"></small>
+      </label>
+      <p class="muted small" id="iptvStatus" role="status"></p>
+      <p class="muted small">Use somente listas às quais você tem direito de acesso.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<!-- Download tray -->
+<div class="dl-tray" id="dlTray" hidden aria-label="Downloads em andamento">
+  <button class="dl-tray-head tv-focus" id="dlTrayHead" aria-expanded="true">
+    <span>⬇ <strong id="dlTrayTitle">Downloads</strong></span><span id="dlTrayChevron">▾</span>
+  </button>
+  <div class="dl-tray-body" id="dlTrayBody"></div>
+</div>
+
+<script src="js/storage.js"></script>
+<script src="js/catalog.js"></script>
+<script src="js/tmdb.js"></script>
+<script src="js/xtream.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

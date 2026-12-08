@@ -1,0 +1,14 @@
+{
+  "name": "PLAYTV — Streaming e IPTV",
+  "short_name": "PLAYTV",
+  "description": "Filmes, séries, documentários, GL, animes, desenhos e canais ao vivo. Smart TV, celular e notebook.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0b10",
+  "theme_color": "#0b0b10",
+  "icons": [
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
