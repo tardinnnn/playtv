@@ -482,8 +482,10 @@ function openDetail(item, episode=null){
   $("#detailTitle").textContent = item.title;
   $("#detailMeta").innerHTML = detailMetaHTML(item);
   $("#castWrap").hidden = true;
-  $("#detailPlay").textContent = item.src ? "▶ Assistir" : item.trailerKey ? "▶ Assistir trailer" : "▶ Assistir";
-  $("#detailSynopsis").textContent = item.synopsis || "";
+  $("#detailTrailer").hidden = !item.trailerKey;
+  $("#detailDownload").hidden = !item.src && !item.episodes?.some(e => e.src);
+  $("#detailPlay").textContent = item.src ? "▶ Assistir" : item.trailerKey ? "▶ Assistir trailer" : "＋ Conectar para assistir";
+  { const syn = $("#detailSynopsis"); syn.textContent = item.synopsis || ""; syn.title = item.synopsis || ""; }
   // Idiomas disponíveis neste título
   const dub = hasDubbing(item);
   const aSel = $("#detailAudioLang");
@@ -552,6 +554,8 @@ function refreshDetail(item){
     cw.hidden = false;
     $("#castChips").innerHTML = cast.map(c => `<span class="cast-chip">${escapeHTML(c.name)}${c.role ? ` <span>· ${escapeHTML(c.role)}</span>` : ""}</span>`).join("");
   } else cw.hidden = true;
+  $("#detailTrailer").hidden = !item.trailerKey;
+  $("#detailDownload").hidden = !(item.src || item.episodes?.some(e => e.src));
   $("#detailPlay").textContent = (item.src || state.detailEpisode?.src) ? "▶ Assistir" : item.trailerKey ? "▶ Assistir trailer" : "＋ Conectar para assistir";
 }
 function syncDetailFav(){
@@ -574,7 +578,7 @@ function showUI(){
 }
 async function playItem(item, episode=null, opts={}){
   state.current = { item, episode, channel: null, srcOverride: opts.srcOverride || null };
-  const directSrc = opts.srcOverride || episode?.src || item.src;
+  const directSrc = opts.forceTrailer ? null : (opts.srcOverride || episode?.src || item.src);
   if (!directSrc && item.tmdbType && !item.trailerKey){
     try{ await TMDB.getDetails(item); }catch(e){}
   }
@@ -1084,6 +1088,12 @@ function bindDetail(){
     playItem(it, state.detailEpisode);
   });
   $("#detailFav").addEventListener("click", () => { if (state.detailItem) toggleFav(state.detailItem.id); });
+  $("#detailTrailer").addEventListener("click", async () => {
+    const it = state.detailItem; if (!it) return;
+    if (!it.trailerKey && it.tmdbType){ try{ await TMDB.getDetails(it); }catch(e){} refreshDetail(it); }
+    if (it.trailerKey) playItem(it, null, { forceTrailer: true });
+    else toast("Nenhum trailer encontrado para este título.");
+  });
   $("#detailDownload").addEventListener("click", () => {
     const it = state.detailItem; if (!it) return;
     if (!it.src && !state.detailEpisode?.src){ toast("Este título está no modo trailer (YouTube). Conecte Xtream/M3U para baixar o conteúdo completo."); return; }

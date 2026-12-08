@@ -203,15 +203,22 @@
         <span class="kicker" id="detailKicker">PLAYTV</span>
         <h2 id="detailTitle"></h2>
         <div class="meta-line" id="detailMeta"></div>
-        <p class="synopsis" id="detailSynopsis"></p>
+        <p class="synopsis clamp" id="detailSynopsis"></p>
         <div class="detail-actions">
-          <button class="btn btn-primary btn-lg tv-focus" id="detailPlay">▶ Assistir</button>
-          <button class="btn btn-lg tv-focus" id="detailFav" aria-pressed="false">♡ Favoritar</button>
-          <button class="btn btn-lg tv-focus" id="detailDownload">⬇ Baixar</button>
+          <button class="btn btn-primary btn-xl tv-focus" id="detailPlay">▶ Assistir</button>
+          <div class="detail-actions-row">
+            <button class="btn tv-focus" id="detailFav" aria-pressed="false">♡ Favoritar</button>
+            <button class="btn tv-focus" id="detailTrailer">🎬 Trailer</button>
+            <button class="btn tv-focus" id="detailDownload">⬇ Baixar</button>
+          </div>
         </div>
       </div>
     </div>
     <div class="detail-body">
+      <div id="episodeWrap" hidden>
+        <h3 id="episodeTitle">Episódios</h3>
+        <div class="episode-list" id="episodeList"></div>
+      </div>
       <div class="pref-grid">
         <label class="pref">
           <span>Áudio</span>
@@ -243,10 +250,6 @@
             <option value="360">360p (economiza dados)</option>
           </select>
         </label>
-      </div>
-      <div id="episodeWrap" hidden>
-        <h3 id="episodeTitle">Episódios</h3>
-        <div class="episode-list" id="episodeList"></div>
       </div>
       <div id="castWrap" hidden>
         <h3>Elenco principal</h3>
