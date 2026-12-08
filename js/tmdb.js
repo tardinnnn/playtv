@@ -113,14 +113,14 @@ const TMDB = {
         return [...tv, ...mv].filter(i => !String(i.country).includes("Japão"));
       }),
       add("Filmes", async () => [
-        ...(await this.discover("movie", {...L, sort_by:"popularity.desc", page:1, _cat:"Filmes"})),
-        ...(await this.discover("movie", {...L, sort_by:"popularity.desc", page:2, _cat:"Filmes"})),
-        ...(await this.discover("movie", {...L, sort_by:"vote_average.desc", "vote_count.gte":300, page:1, _cat:"Filmes"})),
+        ...(await this.discover("movie", {...L, sort_by:"popularity.desc", "primary_release_date.lte":new Date().toISOString().slice(0,10), page:1, _cat:"Filmes"})),
+        ...(await this.discover("movie", {...L, sort_by:"popularity.desc", "primary_release_date.lte":new Date().toISOString().slice(0,10), page:2, _cat:"Filmes"})),
+        ...(await this.discover("movie", {...L, sort_by:"vote_average.desc", "vote_count.gte":300, "primary_release_date.lte":new Date().toISOString().slice(0,10), page:1, _cat:"Filmes"})),
       ]),
       add("Séries", async () => [
-        ...(await this.discover("tv", {...L, sort_by:"popularity.desc", page:1, _cat:"Séries"})),
-        ...(await this.discover("tv", {...L, sort_by:"popularity.desc", page:2, _cat:"Séries"})),
-        ...(await this.discover("tv", {...L, sort_by:"vote_average.desc", "vote_count.gte":200, page:1, _cat:"Séries"})),
+        ...(await this.discover("tv", {...L, sort_by:"popularity.desc", "first_air_date.lte":new Date().toISOString().slice(0,10), page:1, _cat:"Séries"})),
+        ...(await this.discover("tv", {...L, sort_by:"popularity.desc", "first_air_date.lte":new Date().toISOString().slice(0,10), page:2, _cat:"Séries"})),
+        ...(await this.discover("tv", {...L, sort_by:"vote_average.desc", "vote_count.gte":200, "first_air_date.lte":new Date().toISOString().slice(0,10), page:1, _cat:"Séries"})),
       ]),
     ]);
     const seen = new Set(), out = [], errors = [];
