@@ -27,8 +27,10 @@ Filmes · Séries · Documentários · GL (Girls' Love) · Animes · Desenhos ·
   Depois instale como app pelo navegador se desejar.
 
 ## Catálogo real (TMDB) + reprodução real (Xtream/M3U)
-- **TMDB:** botão **＋ Conectar → TMDB** — cole uma chave gratuita de
-  [themoviedb.org/settings/api](https://www.themoviedb.org/settings/api) (v3 ou token v4).
+- **TMDB:** a chave do criador já vem embutida (`js/config.js`) — visitante abre
+  o link e o catálogo real carrega sozinho, sem inserir nada. Em **＋ Conectar → TMDB**
+  é possível colar outra chave gratuita de
+  [themoviedb.org/settings/api](https://www.themoviedb.org/settings/api) (v3 ou token v4) para substituir a padrão.
   O app carrega filmes, séries, documentários, GL, animes e desenhos **reais**
   (pt-BR) com pôsteres/backdrops oficiais, notas, sinopses, elenco e trailers
   do YouTube. Sem chave, usa o catálogo de demonstração.

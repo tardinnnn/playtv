@@ -1130,7 +1130,11 @@ function updateConnectionUI(){
   const dk = $("#tmdbDisconnectBtn"); if (dk) dk.hidden = !(window.TMDB && TMDB.connected());
   const dx = $("#xtDisconnectBtn"); if (dx) dx.hidden = !(window.Xtream && Xtream.connected());
   const ki = $("#tmdbKeyInput");
-  if (ki && window.TMDB && TMDB.connected()) ki.placeholder = "Chave salva neste navegador ✓";
+  if (ki && window.TMDB){
+    if (TMDB.storedKey && TMDB.storedKey()) ki.placeholder = "Chave salva neste navegador ✓";
+    else if (TMDB.connected()) ki.placeholder = "Chave do criador já embutida ✓ — cole outra apenas para substituir";
+    else ki.placeholder = "Cole sua chave v3 ou token v4";
+  }
   if (window.Xtream && Xtream.cfg){
     const s=$("#xtServer"), u=$("#xtUser"), p=$("#xtPass");
     if (s && !s.value) s.value = Xtream.cfg.server;

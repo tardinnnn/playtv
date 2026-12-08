@@ -9,8 +9,20 @@ const TMDB_COUNTRY = {BR:"Brasil",US:"Estados Unidos",JP:"Japão",KR:"Coreia do 
 const TMDB = {
   genres: { movie:{}, tv:{} },
   base(){ return "https://api.themoviedb.org/3"; },
-  key(){ try{ return (localStorage.getItem("playtv_tmdb_key") || "").replace(/\s+/g, ""); }catch(e){ return ""; } },
-  setKey(k){ try{ const clean = String(k || "").replace(/\s+/g, ""); clean ? localStorage.setItem("playtv_tmdb_key", clean) : localStorage.removeItem("playtv_tmdb_key"); }catch(e){} },
+  storedKey(){ try{ return (localStorage.getItem("playtv_tmdb_key") || "").replace(/\s+/g, ""); }catch(e){ return ""; } },
+  embeddedKey(){ return String((typeof window !== "undefined" && window.PLAYTV_CONFIG?.tmdbKey) || "").replace(/\s+/g, ""); },
+  /* Prioridade: chave colada pelo usuário > chave do criador embutida (js/config.js) */
+  key(){
+    try{ if (localStorage.getItem("playtv_tmdb_off") === "1") return ""; }catch(e){}
+    return this.storedKey() || this.embeddedKey();
+  },
+  setKey(k){
+    try{
+      const clean = String(k || "").replace(/\s+/g, "");
+      if (clean){ localStorage.setItem("playtv_tmdb_key", clean); localStorage.removeItem("playtv_tmdb_off"); }
+      else { localStorage.removeItem("playtv_tmdb_key"); localStorage.setItem("playtv_tmdb_off", "1"); }
+    }catch(e){}
+  },
   connected(){ return !!this.key(); },
   img(path, size="w500"){ return path ? `https://image.tmdb.org/t/p/${size}${path}` : null; },
 
