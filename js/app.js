@@ -108,6 +108,7 @@ function posterCard(item){
       ${item.episodes ? "" : ""}
       ${prog && prog.ratio > .02 && prog.ratio < .98 ? `<div class="progress-track"><div class="progress-fill" style="width:${Math.round(prog.ratio*100)}%"></div></div>` : ""}
       ${downloaded ? `<span class="dl-tag">⬇ Baixado</span>` : ""}
+      <span class="poster-play" aria-hidden="true"><span class="play-circle">▶</span></span>
     </div>
     <button class="fav-btn ${isFav(item.id) ? "is-fav" : ""}" aria-label="${isFav(item.id) ? "Remover dos favoritos" : "Adicionar aos favoritos"}" aria-pressed="${isFav(item.id)}">${isFav(item.id) ? "♥" : "♡"}</button>
     <div class="poster-meta"><h3>${escapeHTML(item.title)}</h3>
@@ -604,8 +605,7 @@ const SAMPLE_SOURCES = {
 };
 function syncPlayState(item){
   const play = $("#detailPlay"); if (!play) return;
-  const hasReal = !!(item.src || state.detailEpisode?.src);
-  play.textContent = hasReal ? "▶ Assistir" : item.trailerKey ? "▶ Assistir trailer" : "▶ Assistir prévia";
+  play.textContent = "▶ Assistir";
   play.disabled = false;
 }
 function syncDetailFav(){
@@ -1407,7 +1407,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.08-12";
+const APP_VERSION = "2026.12.08-13";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;

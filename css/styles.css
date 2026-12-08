@@ -120,6 +120,14 @@ main{padding-top:var(--topbar-h)}
 .poster-brand{position:absolute;left:0;right:0;bottom:0;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:9px 12px;background:linear-gradient(180deg,transparent,rgba(0,0,0,.82));font-weight:900;font-size:13px;letter-spacing:1px}
 .poster-brand em{font-style:normal;color:var(--red2)}
 .poster-brand .play-ico{width:26px;height:26px;border-radius:50%;background:var(--red);display:grid;place-items:center;font-size:10px;flex:none}
+.poster-play{position:absolute;inset:0;z-index:2;display:grid;place-items:center;background:rgba(0,0,0,.28);opacity:0;transition:opacity .18s}
+.poster-play .play-circle{width:58px;height:58px;border-radius:50%;background:rgba(229,9,20,.95);display:grid;place-items:center;font-size:22px;color:#fff;box-shadow:0 10px 26px rgba(0,0,0,.45);transform:scale(.9);transition:transform .18s}
+.poster-card:hover .poster-play,.poster-card:focus .poster-play,.poster-card:focus-within .poster-play{opacity:1}
+.poster-card:hover .play-circle,.poster-card:focus .play-circle{transform:scale(1)}
+@media (hover:none){
+  .poster-play{opacity:1;background:transparent}
+  .poster-play .play-circle{width:48px;height:48px;font-size:18px}
+}
 .poster-card .fav-btn{position:absolute;top:10px;right:10px;z-index:3;width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;font-size:17px;display:grid;place-items:center;transition:.2s}
 .poster-card .fav-btn.is-fav{color:var(--red2);background:rgba(0,0,0,.75)}
 .poster-card .fav-btn:hover{transform:scale(1.12)}
