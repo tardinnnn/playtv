@@ -650,16 +650,30 @@ function playChannel(ch){
   state.current = { item: null, episode: null, channel: ch };
   openPlayer({ title: ch.name, kicker: "IPTV · Ao vivo", sub: ch.group || "", src: ch.src, channel: ch, live: true });
 }
+let landscapeAsked = false;
+/* Horizontal automático — UMA tentativa por abertura do player.
+   No iOS/Safari o fullscreen do elemento não existe: usa o fullscreen
+   nativo do <video> (webkitEnterFullscreen) e NÃO chama orientation.lock
+   (rejeita fora do PWA e derrubava a página em loop no Safari). */
 function requestLandscape(){
+  if (landscapeAsked) return;
+  landscapeAsked = true;
   const ov = $("#playerOverlay");
-  const isPortrait = Math.abs(screen.orientation?.angle ?? 0) === 90 || innerHeight > innerWidth;
+  const isPortrait = innerHeight > innerWidth || Math.abs(screen.orientation?.angle ?? 0) === 90;
   const mobileish = innerWidth < 900 || "ontouchstart" in window;
   if (!isPortrait || !mobileish) return;
-  try{ screen.orientation?.lock?.("landscape").catch(() => {}); }catch(e){}
-  try{ ov.requestFullscreen?.({ navigationUI: "hide" })?.then(() => screen.orientation?.lock?.("landscape").catch(() => {})).catch(() => { try{ ov.requestFullscreen?.().catch(()=>{}); }catch(e){} }); }catch(e){}
-  try{ video.webkitEnterFullscreen?.(); }catch(e){}
+  const lock = () => { try{ const p = screen.orientation?.lock?.("landscape"); if (p && p.catch) p.catch(() => {}); }catch(e){} };
+  try{
+    if (typeof video.webkitEnterFullscreen === "function"){ video.webkitEnterFullscreen(); return; }
+    if (ov.requestFullscreen){
+      const p = ov.requestFullscreen({ navigationUI: "hide" });
+      if (p && p.then) p.then(lock).catch(() => { try{ const p2 = ov.requestFullscreen(); if (p2 && p2.then) p2.then(lock).catch(() => {}); }catch(e){} });
+      else lock();
+    } else lock();
+  }catch(e){}
 }
 function unlockOrientation(){
+  landscapeAsked = false;
   try{ if (screen.orientation?.unlock) screen.orientation.unlock(); }catch(e){}
 }
 const SUB_CUES = {
@@ -1391,8 +1405,23 @@ function bindTvRemote(){
   });
 }
 
+/* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
+   automaticamente — ninguém fica preso na versão velha (sem botão de play). */
+const APP_VERSION = "2026.12.08-12";
+function purgeStaleCaches(){
+  try{
+    if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
+    localStorage.setItem("playtv_app_version", APP_VERSION);
+    const clear = () => { try{ localStorage.removeItem("playtv_tmdbCache"); }catch(e){} };
+    if ("caches" in window) caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).then(clear).catch(clear);
+    else clear();
+    if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.update())).catch(() => {});
+  }catch(e){}
+}
+
 /* ═══════════════ Init ═══════════════ */
 function init(){
+  purgeStaleCaches();
   applyTvMode();
   renderHero(); restartHeroAuto();
   renderHome(); renderLive(); renderFavorites(); renderDownloads(); renderTray(); updateDlBadge();
