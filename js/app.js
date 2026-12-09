@@ -1149,18 +1149,21 @@ function bindNav(){
 /* ═══════════════ Busca ═══════════════ */
 function bindSearch(){
   const input = $("#searchInput");
+  const clearBtn = $("#searchClear");
+  const syncClear = () => { if (clearBtn) clearBtn.hidden = !input.value; };
   $("#quickTags").innerHTML = ["Filmes","Animes","GL","Documentários","Ação","Romance"].map(t =>
     `<button class="quick-tag tv-focus" data-q="${t}">${t}</button>`).join("");
-  $$("#quickTags .quick-tag").forEach(b => b.addEventListener("click", () => { input.value = b.dataset.q; doSearch(b.dataset.q); }));
+  $$("#quickTags .quick-tag").forEach(b => b.addEventListener("click", () => { input.value = b.dataset.q; syncClear(); doSearch(b.dataset.q); }));
   $("#searchToggle").addEventListener("click", () => {
     const row = $("#searchRow"); row.hidden = !row.hidden;
-    if (!row.hidden) input.focus();
-    else if (state.view === "search"){ input.value = ""; showView("home"); }
+    if (!row.hidden){ syncClear(); input.focus(); }
+    else if (state.view === "search"){ input.value = ""; syncClear(); showView("home"); }
   });
-  $("#searchClear").addEventListener("click", () => { input.value = ""; doSearch(""); input.focus(); });
+  clearBtn?.addEventListener("click", () => { input.value = ""; syncClear(); doSearch(""); input.focus(); });
   let deb;
-  input.addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(() => doSearch(input.value), 220); });
+  input.addEventListener("input", () => { syncClear(); clearTimeout(deb); deb = setTimeout(() => doSearch(input.value), 220); });
   input.addEventListener("keydown", e => { if (e.key === "Enter") doSearch(input.value); });
+  syncClear();
 }
 function doSearch(q){
   state.search = q;
@@ -1441,7 +1444,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.09-14";
+const APP_VERSION = "2026.12.09-15";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
