@@ -104,7 +104,7 @@ function posterCard(item){
   const prog = state.progress[item.id];
   const downloaded = state.downloads.some(d => d.itemId === item.id && d.status === "done");
   el.innerHTML = `
-    <div class="poster-art">${artHTML(item)}${item.poster ? `<img class="poster-img" src="${escapeHTML(item.poster)}" alt="" loading="lazy" onerror="this.remove()">` : ""}${posterBrand()}
+    <div class="poster-art">${artHTML(item)}${item.poster ? `<img class="poster-img" src="${escapeHTML(item.poster)}" alt="" loading="lazy" decoding="async" fetchpriority="low" onerror="this.remove()">` : ""}${posterBrand()}
       ${item.episodes ? "" : ""}
       ${prog && prog.ratio > .02 && prog.ratio < .98 ? `<div class="progress-track"><div class="progress-fill" style="width:${Math.round(prog.ratio*100)}%"></div></div>` : ""}
       ${downloaded ? `<span class="dl-tag">⬇ Baixado</span>` : ""}
@@ -176,6 +176,13 @@ function restartHeroAuto(){
 }
 
 /* ═══════════════ Home / linhas ═══════════════ */
+/* Abertura leve (sem crash em celular fraco): a home renderiza no máximo
+   HOME_PER_ROW capas por fileira; o restante é pedido sob demanda ao rolar
+   a fileira até o fim ou tocar em "Ver tudo" (grade completa da categoria). */
+const HOME_PER_ROW = 10;
+function appendHomeCards(rowEl, items, from){
+  items.slice(from, from + HOME_PER_ROW).forEach(it => rowEl.appendChild(posterCard(it)));
+}
 function renderHome(){
   const wrap = $("#homeRows"); wrap.innerHTML = "";
   // Continuar assistindo
@@ -192,12 +199,29 @@ function renderHome(){
     const section = document.createElement("section"); section.className = "row-wrap";
     section.innerHTML = `<h2 class="row-title">${cat === "GL" ? "GL · Girls' Love" : cat}</h2>`;
     const row = document.createElement("div"); row.className = "row-scroll";
-    items.forEach(it => row.appendChild(posterCard(it)));
+    appendHomeCards(row, items, 0);
     const more = document.createElement("button");
     more.className = "poster-card tv-focus"; more.setAttribute("aria-label", `Ver tudo em ${cat}`);
     more.innerHTML = `<div class="poster-art" style="display:grid;place-items:center;background:var(--panel2)"><span style="font-size:44px;color:var(--red2)">›</span></div><div class="poster-meta"><h3>Ver tudo</h3><p>${items.length} títulos</p></div>`;
     more.addEventListener("click", () => showView("grid", cat));
     row.appendChild(more);
+    if (items.length > HOME_PER_ROW){
+      let rendered = HOME_PER_ROW;
+      const SENTINEL = document.createElement("div");
+      SENTINEL.style.cssText = "flex:none;width:1px;height:1px";
+      SENTINEL.setAttribute("aria-hidden", "true");
+      row.appendChild(SENTINEL);
+      const io = new IntersectionObserver(entries => {
+        if (!entries.some(e => e.isIntersecting)) return;
+        if (rendered >= items.length){ io.disconnect(); return; }
+        const before = more;
+        appendHomeCards(row, items, rendered);
+        rendered += HOME_PER_ROW;
+        row.insertBefore(more, SENTINEL);
+        if (rendered >= items.length) io.disconnect();
+      }, { root: row, rootMargin: "600px 0px" });
+      io.observe(SENTINEL);
+    }
     section.appendChild(row); wrap.appendChild(section);
   });
 }
@@ -1454,7 +1478,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.09-16";
+const APP_VERSION = "2026.12.09-17";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
