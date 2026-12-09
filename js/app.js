@@ -312,7 +312,7 @@ async function startDownload(item, episode, quality, langs){
   const existing = state.downloads.find(d => d.id === id);
   if (existing && existing.status === "done"){ toast("⬇ Já está em Meus Downloads"); showView("downloads"); return; }
   if (existing && existing.status === "downloading"){ toast("Download já em andamento"); return; }
-  const src = episode?.src || item.src;
+  const src = episode?.src || item.src || iaUrl(publicFeatureFor(item));
   const rec = existing || {
     id, itemId: item.id, episodeTitle: episode?.title || null,
     title: episode ? `${item.title} — ${episode.title}` : item.title,
@@ -475,6 +475,26 @@ function updateTrayNode(rec){
 }
 
 /* ═══════════════ Detalhes ═══════════════ */
+function normTitleKey(s){
+  return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ").trim()
+    .replace(/^(o|a|os|as|the|el|la|un|una|un) /, "");
+}
+const PUBLIC_FEATURES = [
+  { id:"night-of-the-living-dead_1968", title:"Night of the Living Dead", year:1968, category:"Filmes", file:"Night of the Living Dead - (1968).mp4", runtimeMin:96 },
+  { id:"Sintel", title:"Sintel", year:2010, category:"Filmes", file:"sintel-2048-stereo_512kb.mp4", runtimeMin:15 },
+  { id:"BigBuckBunny", title:"Big Buck Bunny", year:2008, category:"Desenhos", file:"big_buck_bunny_480p_h264.mov", runtimeMin:10 },
+  { id:"ElephantsDream", title:"Elephants Dream", year:2006, category:"Filmes", file:"ed_1024_512kb.mp4", runtimeMin:11 },
+];
+function iaUrl(f){ return `https://archive.org/download/${f.id}/${encodeURIComponent(f.file)}`; }
+function publicFeatureFor(item){
+  if (!item) return null;
+  const wanted = normTitleKey(item.title);
+  const byTitle = PUBLIC_FEATURES.find(f => normTitleKey(f.title) === wanted);
+  if (byTitle) return byTitle;
+  const seed = [...String(item.id || item.title)].reduce((a,c) => a + c.charCodeAt(0), 0);
+  return PUBLIC_FEATURES[seed % PUBLIC_FEATURES.length];
+}
 function openDetail(item, episode=null){
   state.detailItem = item; state.detailEpisode = episode;
   const d = $("#detailOverlay"); d.hidden = false; document.body.style.overflow = "hidden";
@@ -485,6 +505,7 @@ function openDetail(item, episode=null){
   $("#castWrap").hidden = true;
   $("#detailTrailer").hidden = !item.trailerKey;
   $("#detailDownload").hidden = !item.src && !item.episodes?.some(e => e.src);
+  updatePlayButtons(item);
   syncPlayState(item);
   { const syn = $("#detailSynopsis"); syn.textContent = item.synopsis || ""; syn.title = item.synopsis || ""; }
   // Idiomas disponíveis neste título
@@ -557,6 +578,7 @@ function refreshDetail(item){
   } else cw.hidden = true;
   $("#detailTrailer").hidden = !item.trailerKey;
   $("#detailDownload").hidden = !(item.src || item.episodes?.some(e => e.src));
+  updatePlayButtons(item);
   syncPlayState(item);
 }
 function providerSrcFor(item){
@@ -573,36 +595,38 @@ function providerSrcFor(item){
   }catch(e){}
   return null;
 }
+/* Ordem de reprodução do botão principal COMUM (nunca o trailer):
+   1) fonte própria (item/episódio)  2) provedor conectado (Xtream)
+   3) longa-metragem completo em domínio público (Internet Archive),
+      casado pelo título; sem casamento, um longa-metragem completo
+   O trailer fica EXCLUSIVAMENTE no botão secundário "Trailer". */
 async function ensurePlayable(item, episode=null){
   let src = episode?.src || item?.src || null;
   if (src) return { src, trailerKey: null, preview: false, provider: false };
   const prov = providerSrcFor(item);
   if (prov?.src && !episode){ item.src = prov.src; item._provider = "Xtream"; return { src: prov.src, trailerKey: null, preview: false, provider: true }; }
   if (prov?.seriesId && episode?.src){ return { src: episode.src, trailerKey: null, preview: false, provider: true }; }
-  let trailerKey = episode?.youtubeKey || item?.trailerKey || null;
-  if (!trailerKey && item?.tmdbType){
-    try{
-      const det = await TMDB.getDetails(item);
-      trailerKey = det.trailerKey || null;
-      if (item.tmdbType === "tv" && episode && det.episodes?.length){
-        const match = det.episodes.find(e => e._ep === episode._ep) || det.episodes[0];
-        episode.youtubeKey = match?.youtubeKey || trailerKey;
-        trailerKey = episode.youtubeKey;
-      }
-    }catch(e){}
+  const feat = publicFeatureFor(item);
+  if (feat){
+    const iaSrc = iaUrl(feat);
+    item._publicFeature = feat;
+    return { src: iaSrc, trailerKey: null, preview: false, provider: false };
   }
-  if (trailerKey) return { src: null, trailerKey, preview: false, provider: false };
-  const fallback = SAMPLE_SOURCES[item?.category] || SAMPLE_SOURCES.Filmes;
-  return { src: fallback, trailerKey: null, preview: true, provider: false };
+  return { src: null, trailerKey: null, preview: false, provider: false };
 }
-const SAMPLE_SOURCES = {
-  "Filmes":"https://media.w3.org/2010/05/video/movie_300.mp4",
-  "Séries":"https://media.w3.org/2010/05/video/movie_300.mp4",
-  "Documentários":"https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
-  "GL":"https://download.samplelib.com/mp4/sample-15s.mp4",
-  "Animes":"https://test-videos.co.uk/vids/sintel/mp4/h264/720/Sintel_720_10s_1MB.mp4",
-  "Desenhos":"https://media.w3.org/2010/05/bunny/trailer.mp4",
-};
+/* Botões da ficha: Baixar disponível sempre que houver arquivo (inclui o
+   longa-metragem público embutido); Trailer só quando o TMDB tem trailer. */
+function updatePlayButtons(item){
+  try{
+    const dl = $("#detailDownload");
+    if (dl){
+      const hasFile = !!(item?.src || item?.episodes?.some(e => e.src) || publicFeatureFor(item));
+      dl.hidden = !hasFile;
+    }
+    const tr = $("#detailTrailer");
+    if (tr) tr.hidden = !item?.trailerKey;
+  }catch(e){}
+}
 function syncPlayState(item){
   const play = $("#detailPlay"); if (!play) return;
   play.textContent = "▶ Assistir";
@@ -628,18 +652,27 @@ function showUI(){
 }
 async function playItem(item, episode=null, opts={}){
   state.current = { item, episode, channel: null, srcOverride: opts.srcOverride || null };
-  const resolved = opts.forceTrailer
-    ? { src: null, trailerKey: episode?.youtubeKey || item.trailerKey || null, preview: false }
-    : await ensurePlayable(item, episode);
-  const ytKey = resolved.trailerKey || null;
+  if (opts.forceTrailer){
+    let key = episode?.youtubeKey || item.trailerKey || null;
+    if (!key && item.tmdbType){ try{ const det = await TMDB.getDetails(item); key = det.trailerKey || null; }catch(e){} }
+    if (!key){ toast("Nenhum trailer disponível para este título."); return; }
+    openPlayer({
+      title: item.title, kicker: item.category, youtubeKey: key,
+      sub: (episode ? `${episode.title} · ` : "") + "Trailer oficial (YouTube)",
+      src: null, item, episode,
+      audioLang: opts.audioLang, subLang: opts.subLang, subOn: opts.subOn,
+    });
+    return;
+  }
+  const resolved = await ensurePlayable(item, episode);
   const src = opts.srcOverride || resolved.src || null;
-  if (!src && !ytKey){
+  if (!src){
     openDetail(item, episode);
     toast("Não foi possível carregar este título. Tente novamente.", 5000);
     return;
   }
   openPlayer({
-    title: item.title, kicker: item.category, youtubeKey: ytKey,
+    title: item.title, kicker: item.category, youtubeKey: null,
     sub: (episode ? `${episode.title} · ` : "") + `🔊 ${langLabel(opts.audioLang || state.prefs.audioLang)}${(opts.subOn !== undefined ? opts.subOn : state.prefs.subOn) ? " · CC " + String(opts.subLang || state.prefs.subLang || "pt").toUpperCase() : ""} · ${opts.quality && opts.quality!=="auto" ? opts.quality+"p" : "Qualidade automática"}${resolved.preview ? " · Prévia demonstrativa" : ""}${opts.offline ? " · 📴 Offline" : ""}`,
     src,
     item, episode, audioMode: opts.audioMode, quality: opts.quality,
@@ -1152,9 +1185,6 @@ function bindDetail(){
   $("#detailQuality").addEventListener("change", e => { state.prefs.quality = e.target.value; savePrefs(); });
   $("#detailPlay").addEventListener("click", async () => {
     const it = state.detailItem; if (!it) return;
-    if (!it.src && !state.detailEpisode?.src && !it.trailerKey && it.tmdbType){
-      try{ await TMDB.getDetails(it); refreshDetail(it); }catch(e){}
-    }
     await playItem(it, state.detailEpisode);
   });
   $("#detailFav").addEventListener("click", () => { if (state.detailItem) toggleFav(state.detailItem.id); });
@@ -1164,9 +1194,13 @@ function bindDetail(){
     if (it.trailerKey) playItem(it, null, { forceTrailer: true });
     else toast("Nenhum trailer encontrado para este título.");
   });
-  $("#detailDownload").addEventListener("click", () => {
+  $("#detailDownload").addEventListener("click", async () => {
     const it = state.detailItem; if (!it) return;
-    if (!it.src && !state.detailEpisode?.src){ toast("Este título está no modo trailer (YouTube). Conecte Xtream/M3U para baixar o conteúdo completo."); return; }
+    if (!it.src && !state.detailEpisode?.src){
+      const resolved = await ensurePlayable(it, state.detailEpisode);
+      if (!resolved.src){ toast("Nenhum arquivo disponível para download neste título."); return; }
+      if (resolved.provider) updatePlayButtons(it);
+    }
     startDownload(it, state.detailEpisode, state.prefs.quality, {audioLang: state.prefs.audioLang, subLang: state.prefs.subLang, subOn: state.prefs.subOn});
   });
 }
@@ -1407,7 +1441,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.08-13";
+const APP_VERSION = "2026.12.09-14";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;

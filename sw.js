@@ -1,5 +1,5 @@
 /* PLAYTV — shell offline (app abre sem rede; streams exigem conexão) */
-const CACHE = "playtv-shell-v13";
+const CACHE = "playtv-shell-v14";
 const ASSETS = ["./", "./index.html", "./css/styles.css", "./js/storage.js", "./js/config.js", "./js/catalog.js", "./js/tmdb.js", "./js/xtream.js", "./js/app.js", "./manifest.webmanifest", "./assets/icon.svg"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
