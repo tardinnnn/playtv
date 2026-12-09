@@ -66,3 +66,15 @@ Filmes · Séries · Documentários · GL (Girls' Love) · Animes · Desenhos ·
 O catálogo incluído usa trechos/trailers públicos de demonstração (media.w3.org,
 samplelib, MDN) para validar o app — o antigo bucket de amostras do Google
 passou a retornar 403. Use somente conteúdo/listas às quais você tem direito de acesso.
+
+## Auditoria de reprodução (2026-12-09)
+Varredura automatizada dos **252 títulos** do catálogo TMDB (Filmes 49 · Séries 52 ·
+Documentários 40 · GL 40 · Animes 40 · Desenhos 31): cada título foi aberto pela
+ficha e o botão **Assistir** foi acionado, conferindo o título exibido no player,
+o arquivo carregado e o estado do vídeo. Resultado: **0 incompatibilidades** —
+nenhum título toca outro filme sob a própria capa. Sem fonte conectada, títulos
+sem arquivo próprio abrem a **prévia pública rotulada** (cabeçalho mostra o nome
+real do arquivo + "não tem fonte conectada"); o trailer oficial fica apenas no
+botão secundário **Trailer**. Também testados: busca TMDB, favoritos, download
+(baixa → Meus Downloads → Assistir), episódios de série, hero, canais ao vivo
+demo (HLS), Modo TV e layout mobile (324px, sem overflow horizontal).
