@@ -312,7 +312,9 @@ async function startDownload(item, episode, quality, langs){
   const existing = state.downloads.find(d => d.id === id);
   if (existing && existing.status === "done"){ toast("⬇ Já está em Meus Downloads"); showView("downloads"); return; }
   if (existing && existing.status === "downloading"){ toast("Download já em andamento"); return; }
-  const src = episode?.src || item.src || iaUrl(publicFeatureFor(item));
+  const featDownload = publicFeatureFor(item);
+  const src = episode?.src || item.src || (featDownload ? iaUrl(featDownload) : null);
+  if (!src){ toast("Sem arquivo deste título para baixar. Conecte Xtream/M3U (＋ Conectar) para baixar o conteúdo real."); return; }
   const rec = existing || {
     id, itemId: item.id, episodeTitle: episode?.title || null,
     title: episode ? `${item.title} — ${episode.title}` : item.title,
@@ -490,10 +492,10 @@ function iaUrl(f){ return `https://archive.org/download/${f.id}/${encodeURICompo
 function publicFeatureFor(item){
   if (!item) return null;
   const wanted = normTitleKey(item.title);
-  const byTitle = PUBLIC_FEATURES.find(f => normTitleKey(f.title) === wanted);
-  if (byTitle) return byTitle;
-  const seed = [...String(item.id || item.title)].reduce((a,c) => a + c.charCodeAt(0), 0);
-  return PUBLIC_FEATURES[seed % PUBLIC_FEATURES.length];
+  return PUBLIC_FEATURES.find(f => normTitleKey(f.title) === wanted) || null;
+}
+function publicFeatureLabel(feat){
+  return feat ? `Filme completo de demonstração: ${feat.title} (${feat.year})` : null;
 }
 function openDetail(item, episode=null){
   state.detailItem = item; state.detailEpisode = episode;
@@ -533,7 +535,8 @@ function detailMetaHTML(item){
     <span style="color:var(--gold);font-weight:800">★ ${item.rating || "—"}</span>${item.age ? `<span class="age">${escapeHTML(item.age)}</span>` : ""}
     <span>${item.year || ""}</span><span>${escapeHTML(item.duration||"")}</span><span class="pill gold">4K</span>
     ${item.country ? `<span>${item.country === "Brasil" ? "🇧🇷" : "🌎"} ${escapeHTML(item.country)}</span>` : ""}
-    ${item._provider ? `<span class="pill">📡 ${escapeHTML(item._provider)}</span>` : ""}`;
+    ${item._provider ? `<span class="pill">📡 ${escapeHTML(item._provider)}</span>` : ""}
+    ${item._publicFeature ? `<span class="pill">🎞️ Filme completo público: ${escapeHTML(item._publicFeature.title)} (${item._publicFeature.year})</span>` : ""}`;
 }
 function renderEpisodes(item){
   const epWrap = $("#episodeWrap"), epList = $("#episodeList");
@@ -543,7 +546,7 @@ function renderEpisodes(item){
     epList.innerHTML = "";
     item.episodes.forEach((ep, i) => {
       const b = document.createElement("button"); b.className = "episode tv-focus";
-      const epKind = ep.src ? "" : " · trailer";
+      const epKind = ep.src ? "" : " · prévia pública";
       b.innerHTML = `<span class="num">${i+1}</span><span class="ep-info"><strong>${escapeHTML(ep.title)}</strong><span>${escapeHTML(ep.duration||"")} · 🔊 ${langLabel(state.prefs.audioLang)}${state.prefs.subOn ? " · CC " + state.prefs.subLang.toUpperCase() : ""}${epKind}</span></span><span class="ep-play">▶</span>`;
       b.addEventListener("click", () => { state.detailEpisode = ep; playItem(item, ep); });
       epList.appendChild(b);
@@ -595,27 +598,29 @@ function providerSrcFor(item){
   }catch(e){}
   return null;
 }
-/* Ordem de reprodução do botão principal COMUM (nunca o trailer):
+/* Ordem de reprodução do botão principal (nunca o trailer):
    1) fonte própria (item/episódio)  2) provedor conectado (Xtream)
-   3) longa-metragem completo em domínio público (Internet Archive),
-      casado pelo título; sem casamento, um longa-metragem completo
+   3) longa-metragem público do Internet Archive SOMENTE quando o título
+      bate exatamente (ex.: "Sintel") — rotulado na ficha e no player.
+   Sem fonte real para ESTE título, o botão principal abre a prévia pública
+   ROTULADA como tal (título real do arquivo), nunca outro filme sob a capa.
    O trailer fica EXCLUSIVAMENTE no botão secundário "Trailer". */
 async function ensurePlayable(item, episode=null){
   let src = episode?.src || item?.src || null;
-  if (src) return { src, trailerKey: null, preview: false, provider: false };
+  if (src) return { src, trailerKey: null, preview: false, provider: false, feat: null };
   const prov = providerSrcFor(item);
-  if (prov?.src && !episode){ item.src = prov.src; item._provider = "Xtream"; return { src: prov.src, trailerKey: null, preview: false, provider: true }; }
-  if (prov?.seriesId && episode?.src){ return { src: episode.src, trailerKey: null, preview: false, provider: true }; }
+  if (prov?.src && !episode){ item.src = prov.src; item._provider = "Xtream"; return { src: prov.src, trailerKey: null, preview: false, provider: true, feat: null }; }
+  if (prov?.seriesId && episode?.src){ return { src: episode.src, trailerKey: null, preview: false, provider: true, feat: null }; }
   const feat = publicFeatureFor(item);
   if (feat){
-    const iaSrc = iaUrl(feat);
     item._publicFeature = feat;
-    return { src: iaSrc, trailerKey: null, preview: false, provider: false };
+    return { src: iaUrl(feat), trailerKey: null, preview: false, provider: false, feat };
   }
-  return { src: null, trailerKey: null, preview: false, provider: false };
+  const fallback = PUBLIC_FEATURES[0];
+  return { src: iaUrl(fallback), trailerKey: null, preview: true, provider: false, feat: fallback };
 }
-/* Botões da ficha: Baixar disponível sempre que houver arquivo (inclui o
-   longa-metragem público embutido); Trailer só quando o TMDB tem trailer. */
+/* Botões da ficha: Baixar só para arquivo DESTE título (fonte real ou longa
+   público casado); Trailer só quando o TMDB tem trailer. */
 function updatePlayButtons(item){
   try{
     const dl = $("#detailDownload");
@@ -671,9 +676,14 @@ async function playItem(item, episode=null, opts={}){
     toast("Não foi possível carregar este título. Tente novamente.", 5000);
     return;
   }
+  const featLabel = resolved.feat ? publicFeatureLabel(resolved.feat) : null;
   openPlayer({
-    title: item.title, kicker: item.category, youtubeKey: null,
-    sub: (episode ? `${episode.title} · ` : "") + `🔊 ${langLabel(opts.audioLang || state.prefs.audioLang)}${(opts.subOn !== undefined ? opts.subOn : state.prefs.subOn) ? " · CC " + String(opts.subLang || state.prefs.subLang || "pt").toUpperCase() : ""} · ${opts.quality && opts.quality!=="auto" ? opts.quality+"p" : "Qualidade automática"}${resolved.preview ? " · Prévia demonstrativa" : ""}${opts.offline ? " · 📴 Offline" : ""}`,
+    title: resolved.preview ? resolved.feat.title : item.title,
+    kicker: resolved.preview ? "Prévia pública gratuita" : item.category,
+    youtubeKey: null,
+    sub: (episode && !resolved.preview ? `${episode.title} · ` : "")
+      + (resolved.preview ? `${featLabel} — prévia pública rotulada (o título "${item.title}" não tem fonte conectada)` : featLabel || "")
+      + `${(episode && !resolved.preview) || featLabel ? " · " : ""}🔊 ${langLabel(opts.audioLang || state.prefs.audioLang)}${(opts.subOn !== undefined ? opts.subOn : state.prefs.subOn) ? " · CC " + String(opts.subLang || state.prefs.subLang || "pt").toUpperCase() : ""} · ${opts.quality && opts.quality!=="auto" ? opts.quality+"p" : "Qualidade automática"}${opts.offline ? " · 📴 Offline" : ""}`,
     src,
     item, episode, audioMode: opts.audioMode, quality: opts.quality,
     audioLang: opts.audioLang, subLang: opts.subLang, subOn: opts.subOn,
@@ -1065,7 +1075,7 @@ function bindPlayerControls(){
     if (cur?.item?.episodes && cur.episode){
       const idx = cur.item.episodes.findIndex(e => e.title === cur.episode.title);
       const next = cur.item.episodes[idx+1];
-      if (next && video.duration >= 60){ toast(`Próximo episódio: ${next.title}`); setTimeout(() => playItem(cur.item, next), 900); return; }
+      if (next && next.src && video.duration >= 60){ toast(`Próximo episódio: ${next.title}`); setTimeout(() => playItem(cur.item, next), 900); return; }
     }
     showUI();
   });
@@ -1444,7 +1454,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.09-15";
+const APP_VERSION = "2026.12.09-16";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
