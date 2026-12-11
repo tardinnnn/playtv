@@ -296,7 +296,7 @@ function renderSearch(){
     grid.innerHTML = `<p class="empty" style="grid-column:1/-1;padding:30px">Buscando “${escapeHTML(q)}” no TMDB…</p>`;
     TMDB.search(q).then(items => {
       if (token !== state.searchToken || state.view !== "search") return;
-      items.forEach(it => { if (window.Xtream && Xtream.connected()){ const m = Xtream.matchMovie(it.title); if (m){ it.src = m.src; it._provider = "Xtream"; } } });
+      items.forEach(it => { if (window.Xtream && Xtream.connected()){ const m = Xtream.matchMovie(it); if (m){ it.src = m.src; it._provider = "Xtream"; } } });
       const norm = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
       const chans = channels().filter(c => norm(c.name).includes(norm(q.toLowerCase())));
       grid.innerHTML = "";
@@ -652,12 +652,18 @@ async function iaFetchJson(url, timeoutMs = 12000){
     return await r.json();
   } finally { clearTimeout(t); }
 }
-async function iaPickFile(identifier){
+async function iaPickFile(identifier, expectTitle=null){
   if (!identifier) return null;
   if (IA_CACHE.has(identifier)) return IA_CACHE.get(identifier);
   let picked = null;
   try{
     const meta = await iaFetchJson(`https://archive.org/metadata/${encodeURIComponent(identifier)}`);
+    /* O título do ITEM do archive.org precisa bater com o buscado — sem isso,
+       buscas amplas casavam arquivos de outros conteúdos sob a capa errada. */
+    if (expectTitle && normTitleKey(meta.metadata?.title) !== expectTitle){
+      IA_CACHE.set(identifier, null);
+      return null;
+    }
     const files = (meta.files || []).filter(f => /\.(mp4|mov|m3u8)$/i.test(f.name || ""));
     if (files.length){
       const score = f => {
@@ -703,10 +709,13 @@ function findPublicFeature(item){
     const url = "https://archive.org/advancedsearch.php?" + new URLSearchParams({ q, "fl[]": ["identifier", "title", "year"], rows: "12", output: "json" }).toString();
     let docs = [];
     try{ docs = (await iaFetchJson(url)).response?.docs || []; }catch(e){}
-    const normDocs = docs.filter(d => normTitleKey(d.title) === wanted || titles.some(t => normTitleKey(t) === normTitleKey(d.title)));
-    const yearOk = normDocs.filter(d => !year || !d.year || Math.abs(Number(d.year) - year) <= 1);
-    for (const d of (yearOk.length ? yearOk : normDocs).slice(0, 4)){
-      const picked = await iaPickFile(d.identifier);
+    const wantKeys = titles.map(t => normTitleKey(t)).filter(Boolean);
+    const normDocs = docs.filter(d => wantKeys.includes(normTitleKey(d.title)));
+    /* Ano informado pelo TMDB é obrigatório quando o doc tem ano: sem isso,
+       arquivos homônimos de outros conteúdos entravam como "deste título". */
+    const yearOk = normDocs.filter(d => !year || (d.year && Math.abs(Number(d.year) - year) <= 1));
+    for (const d of yearOk.slice(0, 4)){
+      const picked = await iaPickFile(d.identifier, normTitleKey(d.title));
       if (picked) { item._iaFound = picked; return picked; }
     }
   }
@@ -723,6 +732,9 @@ function findPublicFeature(item){
    4) SEM fonte para ESTE título: trailer OFICIAL do próprio título no
       player (rotulado como trailer), nunca a tela de conexão como bloqueio
       e nunca outro filme. Conexão vira ação secundária dentro do player.
+   5) SEM trailer também: o player fica aberto com o painel de erro que
+      oferece Tentar novamente / Conectar fonte / Voltar — nunca fecha sozinho
+      caindo na tela de conexão.
    O botão secundário "Trailer" continua abrindo o mesmo trailer direto. */
 async function ensurePlayable(item, episode=null){
   let src = episode?.src || item?.src || null;
@@ -821,9 +833,12 @@ async function playItem(item, episode=null, opts={}){
       });
       return;
     }
-    closePlayer();
-    toast(`“${item.title}” ainda não tem fonte conectada. Conecte Xtream/M3U (＋ Conectar) para assistir a este título.`, 6000);
-    openConnections("xtream");
+    /* Sem fonte e sem trailer: fica no player com o painel de erro (que tem
+       Tentar novamente / Voltar / Conectar fonte) — nunca fechar sozinho e
+       nunca jogar a tela de conexão por cima do clique. */
+    $("#playerLoading").style.display = "none";
+    $("#playerErrorMsg").textContent = `“${item.title}” ainda não tem fonte conectada. Conecte Xtream/M3U (＋ Conectar fonte) para assistir ao conteúdo completo, ou volte e escolha outro título.`;
+    $("#playerError").hidden = false;
     return;
   }
   console.info(`[PLAYTV perf] fonte resolvida em ${Math.round(performance.now() - clickedAt)}ms`);
@@ -1045,6 +1060,12 @@ function openPlayer({title, kicker, sub, src, item=null, episode=null, channel=n
       track.addEventListener("load", () => { if (alive()) applySessionLangs(); });
       video.appendChild(track);
     });
+  }
+  if (!src){
+    /* Sem arquivo (ex.: trailer do YouTube): nunca atribuir src nulo ao
+       <video> — isso gerava um request ".../null" residual após o trailer. */
+    $("#playerLoading").style.display = "none";
+    return;
   }
   if (isHLS && video.canPlayType("application/vnd.apple.mpegurl")){
     video.src = src; tryPlay();
@@ -1492,11 +1513,11 @@ function attachProviderSources(){
   if (!window.Xtream || !Xtream.connected()) { mergeXtreamItems(); return; }
   state.tmdbItems.forEach(it => {
     if (it.tmdbType === "movie" && !it.src){
-      const m = Xtream.matchMovie(it.title);
+      const m = Xtream.matchMovie(it);
       if (m){ it.src = m.src; it._provider = "Xtream"; }
     }
     if (it.tmdbType === "tv" && !it.xSeriesId){
-      const s = Xtream.matchSeries(it.title);
+      const s = Xtream.matchSeries(it);
       if (s){ it.xSeriesId = s.seriesId; it._provider = "Xtream"; }
     }
   });
@@ -1506,7 +1527,7 @@ function mergeXtreamItems(){
   if (!window.Xtream || !Xtream.connected()){ state.extraItems = []; return; }
   const matchedVod = new Set(), matchedSeries = new Set();
   state.tmdbItems.forEach(it => {
-    if (it.tmdbType === "movie" && it._provider === "Xtream"){ const m = Xtream.matchMovie(it.title); if (m) matchedVod.add(m.id); }
+    if (it.tmdbType === "movie" && it._provider === "Xtream"){ const m = Xtream.matchMovie(it); if (m) matchedVod.add(m.id); }
     if (it.xSeriesId) matchedSeries.add("xt-ser-" + it.xSeriesId);
   });
   state.extraItems = [
@@ -1642,7 +1663,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.11-22";
+const APP_VERSION = "2026.12.11-25";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
