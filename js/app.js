@@ -96,6 +96,15 @@ function toast(msg, ms=3200){
 }
 
 /* ═══════════════ Cartões ═══════════════ */
+/* Pré-resolução da fonte ao passar o mouse/focar a capa: quando o usuário
+   clicar em Assistir, a URL já está pronta e o filme abre no mesmo instante. */
+function warmSource(item, episode=null){
+  try{
+    if (episode?.src || item?.src) return;
+    if (item?._iaFound) return;
+    findPublicFeature(item).catch(() => {}); // idempotente via _iaPromise
+  }catch(e){}
+}
 function posterCard(item){
   const el = document.createElement("article");
   el.className = "poster-card tv-focus"; el.tabIndex = 0;
@@ -114,6 +123,8 @@ function posterCard(item){
     <div class="poster-meta"><h3>${escapeHTML(item.title)}</h3>
       <p><span class="rate">★ ${item.rating}</span><span>${item.year}</span><span>${escapeHTML(item.duration||"")}</span></p></div>`;
   el.addEventListener("click", () => openDetail(item));
+  el.addEventListener("mouseenter", () => warmSource(item));
+  el.addEventListener("focus", () => warmSource(item));
   el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(item); } });
   $(".fav-btn", el).addEventListener("click", e => { e.stopPropagation(); toggleFav(item.id, el); });
   return el;
@@ -555,6 +566,7 @@ function openDetail(item, episode=null){
   rel.forEach(it => row.appendChild(posterCard(it)));
   setTimeout(() => $("#detailClose").focus(), 60);
   enhanceDetail(item);
+  warmSource(item, episode); // resolve a fonte enquanto o usuário lê a ficha
 }
 function detailMetaHTML(item){
   return `<span class="match" style="color:#46d369;font-weight:800">${item.match||92}% para você</span>
@@ -575,6 +587,8 @@ function renderEpisodes(item){
       const epKind = ep.src ? "" : " · sem fonte conectada";
       b.innerHTML = `<span class="num">${i+1}</span><span class="ep-info"><strong>${escapeHTML(ep.title)}</strong><span>${escapeHTML(ep.duration||"")} · 🔊 ${langLabel(state.prefs.audioLang)}${state.prefs.subOn ? " · CC " + state.prefs.subLang.toUpperCase() : ""}${epKind}</span></span><span class="ep-play">▶</span>`;
       b.addEventListener("click", () => { state.detailEpisode = ep; playItem(item, ep); });
+      b.addEventListener("mouseenter", () => warmSource(item, ep));
+      b.addEventListener("focus", () => warmSource(item, ep));
       epList.appendChild(b);
     });
   } else epWrap.hidden = true;
@@ -659,29 +673,29 @@ async function iaPickFile(identifier){
         return s;
       };
       files.sort((a, b) => score(b) - score(a));
-      /* Validação sem fetch: o <video> toca o arquivo sem CORS, mas um fetch
-         de range é bloqueado pelo archive.org. Usamos a metadata do item
-         (duração + tamanho) para aceitar só arquivos de longa-metragem. */
-      for (const f of files.slice(0, 4)){
-        const dur = parseFloat(f.length) || 0;
-        const sizeMB = (+f.size || 0) / 1048576;
-        if (dur < 600 || sizeMB < 40) continue;
+      /* O <video> toca o arquivo sem CORS, mas um fetch de range é bloqueado
+         pelo archive.org. Aceitamos só longa-metragem pela metadata
+         (duração + tamanho) e preferimos o menor arquivo: abre na hora. */
+      const longs = files.filter(f => (parseFloat(f.length) || 0) >= 600 && (+f.size || 0) >= 40 * 1024 * 1024);
+      longs.sort((a, b) => (+a.size || Infinity) - (+b.size || Infinity));
+      const f = longs[0];
+      if (f){
         const url = `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURIComponent(f.name)}`;
         picked = { url, feat: { id: identifier, title: meta.metadata?.title || f.name, year: Number(meta.metadata?.year) || null } };
-        break;
       }
     }
   }catch(e){}
   IA_CACHE.set(identifier, picked);
   return picked;
 }
-async function findPublicFeature(item){
-  if (!item) return null;
+function findPublicFeature(item){
+  if (!item) return Promise.resolve(null);
   const wanted = normTitleKey(item.originalTitle) || normTitleKey(item.title);
   const local = publicFeatureFor(item);
-  if (local) return { url: iaUrl(local), feat: local };
-  if (item._iaChecked) return item._iaFound || null;
-  item._iaChecked = true;
+  if (local) return Promise.resolve({ url: iaUrl(local), feat: local });
+  if (item._iaPromise) return item._iaPromise; // busca em andamento: nunca duplicar nem cair no vazio
+  if (item._iaChecked) return Promise.resolve(item._iaFound || null);
+  item._iaPromise = (async () => {
   const titles = [...new Set([item.originalTitle, item.title].filter(Boolean))];
   const year = item.year ? Number(item.year) : null;
   for (const title of titles){
@@ -698,6 +712,9 @@ async function findPublicFeature(item){
   }
   item._iaFound = null;
   return null;
+  })().then(v => { item._iaChecked = true; item._iaPromise = null; return v; })
+     .catch(() => { item._iaChecked = true; item._iaPromise = null; item._iaFound = null; return null; });
+  return item._iaPromise;
 }
 /* Ordem de reprodução do botão principal (nunca o trailer, nunca outro filme):
    1) fonte própria (item/episódio)  2) provedor conectado (Xtream)
@@ -763,6 +780,7 @@ function showUI(){
   uiTimer = setTimeout(() => { if (!video.paused) $("#playerOverlay").classList.remove("show-ui"); }, 3200);
 }
 async function playItem(item, episode=null, opts={}){
+  const clickedAt = performance.now();
   state.current = { item, episode, channel: null, srcOverride: opts.srcOverride || null };
   if (opts.forceTrailer){
     let key = episode?.youtubeKey || item.trailerKey || null;
@@ -776,13 +794,26 @@ async function playItem(item, episode=null, opts={}){
     });
     return;
   }
+  /* Player abre NA HORA (overlay + spinner + título) e só depois resolve a
+     fonte em segundo plano — o usuário nunca fica olhando para a ficha
+     esperando a API do archive.org responder. */
+  openPlayer({
+    title: item.title, kicker: item.category, youtubeKey: null,
+    sub: (episode ? `${episode.title} · ` : "") + "Buscando o filme…",
+    src: null, item, episode,
+    audioLang: opts.audioLang, subLang: opts.subLang, subOn: opts.subOn,
+    loading: true,
+  });
   const resolved = await ensurePlayable(item, episode);
+  if (state.current?.item !== item || $("#playerOverlay").hidden) return; // usuário fechou durante a busca
   const src = opts.srcOverride || resolved.src || null;
   if (!src){
+    closePlayer();
     toast(`“${item.title}” ainda não tem fonte conectada. Conecte Xtream/M3U (＋ Conectar) para assistir a este título.`, 6000);
     openConnections("xtream");
     return;
   }
+  console.info(`[PLAYTV perf] fonte resolvida em ${Math.round(performance.now() - clickedAt)}ms`);
   const featLabel = resolved.feat ? publicFeatureLabel(resolved.feat) : null;
   openPlayer({
     title: item.title,
@@ -874,11 +905,32 @@ function ensureHls(){
   }
   return hlsLoadPromise;
 }
-function openPlayer({title, kicker, sub, src, item=null, episode=null, channel=null, live=false, audioMode, quality, audioLang, subLang, subOn, youtubeKey}){
+function openPlayer({title, kicker, sub, src, item=null, episode=null, channel=null, live=false, audioMode, quality, audioLang, subLang, subOn, youtubeKey, loading=false}){
   closeDetail();
   const token = ++state.playToken;
   const alive = () => token === state.playToken && !$("#playerOverlay").hidden;
   state.current = { item, episode, channel };
+  if (loading && !src){
+    /* Abertura imediata enquanto a fonte resolve em segundo plano (playItem):
+       overlay + spinner na tela no mesmo frame do clique, sem esperar API. */
+    state.sessionLangs = {
+      audioLang: audioLang || state.prefs.audioLang || "pt",
+      subLang: subLang || state.prefs.subLang || "pt",
+      subOn: subOn !== undefined ? !!subOn : (audioMode ? audioMode === "legendado" : !!state.prefs.subOn),
+    };
+    const ov0 = $("#playerOverlay"); ov0.hidden = false; document.body.style.overflow = "hidden";
+    ov0.classList.remove("yt-mode");
+    $("#playerTitle").textContent = title;
+    $("#playerKicker").textContent = "PLAYTV" + (kicker ? " · " + kicker : "");
+    $("#playerSub").textContent = sub || "";
+    $("#liveBadge").hidden = !live;
+    $("#playerError").hidden = true;
+    $("#playerStatus").textContent = live ? "Sintonizando o canal…" : "Buscando o filme…";
+    $("#playerLoading").style.display = "flex";
+    $("#timeCurrent").textContent = "0:00"; $("#timeDuration").textContent = "0:00"; $("#seekBar").value = 0;
+    ov0.classList.add("show-ui");
+    return;
+  }
   state.sessionLangs = {
     audioLang: audioLang || state.prefs.audioLang || "pt",
     subLang: subLang || state.prefs.subLang || "pt",
@@ -1149,14 +1201,22 @@ function bindPlayerControls(){
   $("#playerErrorBack").addEventListener("click", closePlayer);
   video.addEventListener("play", () => $("#playPauseBtn").textContent = "❚❚");
   video.addEventListener("pause", () => { $("#playPauseBtn").textContent = "▶"; ov.classList.add("show-ui"); });
-  // Spinner só enquanto realmente carrega — sai no primeiro frame
-  const hideSpinner = () => { $("#playerLoading").style.display = "none"; clearTimeout(state.watchdog); requestLandscape(); };
+  // Spinner só enquanto realmente carrega — sai no primeiro frame. Durante
+  // a abertura, "waiting" com readyState baixo é normal: não mostrar o texto
+  // de conexão lenta nem reexibir o spinner por cima do vídeo já iniciado.
+  let firstFrameSeen = false;
+  const hideSpinner = () => {
+    firstFrameSeen = true;
+    $("#playerLoading").style.display = "none";
+    clearTimeout(state.watchdog);
+    requestLandscape();
+  };
   video.addEventListener("playing", hideSpinner);
   video.addEventListener("canplay", hideSpinner);
   video.addEventListener("waiting", () => {
-    if (!$("#playerOverlay").hidden && $("#playerError").hidden && video.readyState < 3){
+    if (!$("#playerOverlay").hidden && $("#playerError").hidden && !firstFrameSeen && video.readyState < 2){
       $("#playerLoading").style.display = "flex";
-      const ps = $("#playerStatus"); if (ps) ps.textContent = "Conexão lenta — aguardando dados do stream…";
+      const ps = $("#playerStatus"); if (ps) ps.textContent = "Preparando o stream…";
     }
   });
   let lastSec = -1, lastDur = "";
@@ -1568,7 +1628,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.11-20";
+const APP_VERSION = "2026.12.11-21";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
