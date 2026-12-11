@@ -63,6 +63,7 @@ const TMDB = {
       age: raw.adult ? "18" : "", duration: "",
       synopsis: raw.overview || "Sem sinopse em português para este título.",
       genre: names.slice(0,2).join(" · "),
+      originalTitle: raw.original_title || raw.original_name || raw.title || raw.name || "",
       poster: this.img(raw.poster_path, "w342"),
       backdrop: this.img(raw.backdrop_path, "w780"),
       hue: (raw.id * 0) + ((raw.id || 0) % 360),

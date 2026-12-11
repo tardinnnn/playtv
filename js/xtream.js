@@ -10,6 +10,17 @@ function normalizeTitle(s){
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
     .replace(/^(o|a|os|as|the|el|la|un|una|un) /, "");
 }
+function titleKeysFor(item){
+  const keys = new Set();
+  [item?.title, item?.originalTitle, item?.name].forEach(t => {
+    const k = normalizeTitle(t);
+    if (k) keys.add(k);
+    // Variante sem ano/legendas comuns de acervo (ex.: "Nome (2023)", "Nome 1080p")
+    const stripped = normalizeTitle(String(t || "").replace(/\((?:19|20)\d{2}\)|\b(?:19|20)\d{2}\b|\b(?:1080p|720p|4k|hd|remux|blu-?ray)\b/gi, " "));
+    if (stripped) keys.add(stripped);
+  });
+  return [...keys];
+}
 const Xtream = {
   cfg: LS.get("xtreamCfg", null),
   live: [], vod: [], series: [],
@@ -112,14 +123,18 @@ const Xtream = {
     eps.sort((a,b) => a._season - b._season || a._ep - b._ep);
     return eps;
   },
-  /* Casa título do TMDB com o acervo do provedor (nome normalizado) */
-  matchMovie(title){
-    const n = normalizeTitle(title);
-    return this.vod.find(v => normalizeTitle(v.title) === n) || null;
+  /* Casa título do TMDB com o acervo do provedor (nome normalizado, com
+     variantes de título original/localizado e ano opcional) */
+  matchEntry(list, itemOrTitle){
+    const keys = typeof itemOrTitle === "string" ? [normalizeTitle(itemOrTitle)] : titleKeysFor(itemOrTitle);
+    if (!keys.length) return null;
+    return (list || []).find(v => keys.includes(normalizeTitle(v.title))) || null;
   },
-  matchSeries(title){
-    const n = normalizeTitle(title);
-    return this.series.find(s => normalizeTitle(s.title) === n) || null;
+  matchMovie(itemOrTitle){
+    return this.matchEntry(this.vod, itemOrTitle);
+  },
+  matchSeries(itemOrTitle){
+    return this.matchEntry(this.series, itemOrTitle);
   },
 };
 

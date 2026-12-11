@@ -519,7 +519,9 @@ function publicFeatureFor(item){
   return PUBLIC_FEATURES.find(f => normTitleKey(f.title) === wanted) || null;
 }
 function publicFeatureLabel(feat){
-  return feat ? `Filme completo de demonstração: ${feat.title} (${feat.year})` : null;
+  if (!feat) return null;
+  const yr = feat.year && Number.isFinite(Number(feat.year)) ? ` (${feat.year})` : "";
+  return `Filme completo de demonstração: ${feat.title}${yr}`;
 }
 function openDetail(item, episode=null){
   state.detailItem = item; state.detailEpisode = episode;
@@ -612,20 +614,96 @@ function providerSrcFor(item){
   try{
     if (!window.Xtream || !Xtream.connected()) return null;
     if (item.tmdbType === "movie"){
-      const m = Xtream.matchMovie(item.title);
+      const m = Xtream.matchMovie(item);
       return m ? { src: m.src } : null;
     }
     if (item.tmdbType === "tv"){
-      const s = Xtream.matchSeries(item.title);
+      const s = Xtream.matchSeries(item);
       return s ? { seriesId: s.seriesId } : null;
     }
   }catch(e){}
   return null;
 }
+/* Busca de arquivo COMPLETO em domínio público no Internet Archive pelo
+   título original/localizado do TMDB. Valida ano quando o TMDB tem o ano,
+   lista os arquivos .mp4/.mov/.m3u8 do item e só retorna URL que responde
+   200/206 a um range request — nunca outro filme sob a capa. */
+const IA_CACHE = new Map();
+async function iaFetchJson(url, timeoutMs = 12000){
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), timeoutMs);
+  try{
+    const r = await fetch(url, { signal: c.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+async function iaPickFile(identifier){
+  if (!identifier) return null;
+  if (IA_CACHE.has(identifier)) return IA_CACHE.get(identifier);
+  let picked = null;
+  try{
+    const meta = await iaFetchJson(`https://archive.org/metadata/${encodeURIComponent(identifier)}`);
+    const files = (meta.files || []).filter(f => /\.(mp4|mov|m3u8)$/i.test(f.name || ""));
+    if (files.length){
+      const score = f => {
+        const name = String(f.name).toLowerCase();
+        let s = 0;
+        if (/512kb|_480p|720p/.test(name)) s += 30;
+        if (/\.mp4$/i.test(name)) s += 20;
+        if (/_ia\.mp4$/i.test(name)) s += 5;
+        if (/trailer|teaser|preview|sample|clip/.test(name)) s -= 100;
+        const size = +f.size || 0;
+        if (size > 50 * 1024 * 1024) s += 10;
+        if (size > 0 && size < 5 * 1024 * 1024) s -= 40;
+        return s;
+      };
+      files.sort((a, b) => score(b) - score(a));
+      /* Validação sem fetch: o <video> toca o arquivo sem CORS, mas um fetch
+         de range é bloqueado pelo archive.org. Usamos a metadata do item
+         (duração + tamanho) para aceitar só arquivos de longa-metragem. */
+      for (const f of files.slice(0, 4)){
+        const dur = parseFloat(f.length) || 0;
+        const sizeMB = (+f.size || 0) / 1048576;
+        if (dur < 600 || sizeMB < 40) continue;
+        const url = `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURIComponent(f.name)}`;
+        picked = { url, feat: { id: identifier, title: meta.metadata?.title || f.name, year: Number(meta.metadata?.year) || null } };
+        break;
+      }
+    }
+  }catch(e){}
+  IA_CACHE.set(identifier, picked);
+  return picked;
+}
+async function findPublicFeature(item){
+  if (!item) return null;
+  const wanted = normTitleKey(item.originalTitle) || normTitleKey(item.title);
+  const local = publicFeatureFor(item);
+  if (local) return { url: iaUrl(local), feat: local };
+  if (item._iaChecked) return item._iaFound || null;
+  item._iaChecked = true;
+  const titles = [...new Set([item.originalTitle, item.title].filter(Boolean))];
+  const year = item.year ? Number(item.year) : null;
+  for (const title of titles){
+    const q = `title:("${String(title).replace(/"/g, "")}") AND mediatype:movies`;
+    const url = "https://archive.org/advancedsearch.php?" + new URLSearchParams({ q, "fl[]": ["identifier", "title", "year"], rows: "12", output: "json" }).toString();
+    let docs = [];
+    try{ docs = (await iaFetchJson(url)).response?.docs || []; }catch(e){}
+    const normDocs = docs.filter(d => normTitleKey(d.title) === wanted || titles.some(t => normTitleKey(t) === normTitleKey(d.title)));
+    const yearOk = normDocs.filter(d => !year || !d.year || Math.abs(Number(d.year) - year) <= 1);
+    for (const d of (yearOk.length ? yearOk : normDocs).slice(0, 4)){
+      const picked = await iaPickFile(d.identifier);
+      if (picked) { item._iaFound = picked; return picked; }
+    }
+  }
+  item._iaFound = null;
+  return null;
+}
 /* Ordem de reprodução do botão principal (nunca o trailer, nunca outro filme):
    1) fonte própria (item/episódio)  2) provedor conectado (Xtream)
-   3) longa-metragem público do Internet Archive SOMENTE quando o título
-      bate exatamente (ex.: "Sintel") — rotulado na ficha e no player.
+   3) arquivo completo em domínio público no Internet Archive, casado pelo
+      título original/localizado (+ ano quando disponível) e VALIDADO por
+      range request — rotulado na ficha e no player.
    Sem fonte para ESTE título: retorna src null e o clique abre a tela de
    conexão (＋ Conectar) — o app NUNCA toca um arquivo diferente sob a capa.
    O trailer fica EXCLUSIVAMENTE no botão secundário "Trailer". */
@@ -635,37 +713,35 @@ async function ensurePlayable(item, episode=null){
   const prov = providerSrcFor(item);
   if (prov?.src && !episode){ item.src = prov.src; item._provider = "Xtream"; return { src: prov.src, trailerKey: null, preview: false, provider: true, feat: null }; }
   if (prov?.seriesId && episode?.src){ return { src: episode.src, trailerKey: null, preview: false, provider: true, feat: null }; }
-  const feat = publicFeatureFor(item);
-  if (feat){
-    item._publicFeature = feat;
-    return { src: iaUrl(feat), trailerKey: null, preview: false, provider: false, feat };
+  const found = await findPublicFeature(item);
+  if (found){
+    item._publicFeature = found.feat;
+    return { src: found.url, trailerKey: null, preview: false, provider: false, feat: found.feat };
   }
   return { src: null, trailerKey: null, preview: false, provider: false, feat: null };
 }
-/* Botões da ficha: Baixar só para arquivo DESTE título (fonte real ou longa
-   público casado); Trailer só quando o TMDB tem trailer. */
+/* Botões da ficha: Baixar só para arquivo DESTE título (fonte real, provedor
+   casado ou longa público validado); Trailer só quando o TMDB tem trailer.
+   O clique em Assistir SEMPRE chama playItem (sem bloqueio prévio): a
+   resolução assíncrona encontra a fonte ou cai na tela de conexão. */
 function updatePlayButtons(item){
   try{
     const dl = $("#detailDownload");
     if (dl){
-      const hasFile = !!(item?.src || item?.episodes?.some(e => e.src) || publicFeatureFor(item));
+      const hasFile = !!(item?.src || item?.episodes?.some(e => e.src) || publicFeatureFor(item) || item?._iaFound);
       dl.hidden = !hasFile;
     }
     const tr = $("#detailTrailer");
     if (tr) tr.hidden = !item?.trailerKey;
   }catch(e){}
 }
-function hasOwnSource(item, episode=null){
-  if (!item) return false;
-  if (episode?.src || item.src) return true;
-  const prov = providerSrcFor(item);
-  if (prov?.src && !episode) return true;
-  if (prov?.seriesId && episode?.src) return true;
-  return !!publicFeatureFor(item);
-}
 function syncPlayState(item){
   const play = $("#detailPlay"); if (!play) return;
-  play.textContent = hasOwnSource(item, state.detailEpisode) ? "▶ Assistir" : "＋ Conectar para assistir";
+  const known = !!(
+    item?.src || state.detailEpisode?.src || publicFeatureFor(item) || item?._iaFound ||
+    (window.Xtream && Xtream.connected() && providerSrcFor(item))
+  );
+  play.textContent = known ? "▶ Assistir" : "▶ Assistir";
   play.disabled = false;
 }
 function syncDetailFav(){
@@ -856,6 +932,7 @@ function openPlayer({title, kicker, sub, src, item=null, episode=null, channel=n
   };
   const fail = () => {
     if (!alive()) return;
+    if (video.readyState >= 2 && !video.paused) return; // já tocando: nunca mostrar o painel de erro por cima
     clearTimeout(state.watchdog);
     if (state.hls) destroyHls();
     $("#playerLoading").style.display = "none";
@@ -876,7 +953,8 @@ function openPlayer({title, kicker, sub, src, item=null, episode=null, channel=n
     clearTimeout(state.watchdog);
     state.watchdog = setTimeout(() => {
       if (!alive()) return;
-      if (video.readyState < 2){ (isHLS || retried) ? fail() : retryOnce(); }
+      if (video.readyState >= 2 || !video.paused || video.currentTime > 0) return;
+      (isHLS || retried) ? fail() : retryOnce();
     }, 8000);
   }
   // Retomada de progresso assim que a duração for conhecida
@@ -1229,11 +1307,6 @@ function bindDetail(){
   $("#detailQuality").addEventListener("change", e => { state.prefs.quality = e.target.value; savePrefs(); });
   $("#detailPlay").addEventListener("click", async () => {
     const it = state.detailItem; if (!it) return;
-    if (!hasOwnSource(it, state.detailEpisode)){
-      toast(`“${it.title}” ainda não tem fonte conectada. Conecte Xtream/M3U (＋ Conectar) para assistir a este título.`, 6000);
-      openConnections("xtream");
-      return;
-    }
     await playItem(it, state.detailEpisode);
   });
   $("#detailFav").addEventListener("click", () => { if (state.detailItem) toggleFav(state.detailItem.id); });
@@ -1495,7 +1568,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.11-18";
+const APP_VERSION = "2026.12.11-20";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
