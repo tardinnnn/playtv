@@ -716,14 +716,14 @@ function findPublicFeature(item){
      .catch(() => { item._iaChecked = true; item._iaPromise = null; item._iaFound = null; return null; });
   return item._iaPromise;
 }
-/* Ordem de reprodução do botão principal (nunca o trailer, nunca outro filme):
+/* Ordem de reprodução do botão principal (nunca outro filme sob a capa):
    1) fonte própria (item/episódio)  2) provedor conectado (Xtream)
    3) arquivo completo em domínio público no Internet Archive, casado pelo
-      título original/localizado (+ ano quando disponível) e VALIDADO por
-      range request — rotulado na ficha e no player.
-   Sem fonte para ESTE título: retorna src null e o clique abre a tela de
-   conexão (＋ Conectar) — o app NUNCA toca um arquivo diferente sob a capa.
-   O trailer fica EXCLUSIVAMENTE no botão secundário "Trailer". */
+      título original/localizado (+ ano quando disponível) — rotulado.
+   4) SEM fonte para ESTE título: trailer OFICIAL do próprio título no
+      player (rotulado como trailer), nunca a tela de conexão como bloqueio
+      e nunca outro filme. Conexão vira ação secundária dentro do player.
+   O botão secundário "Trailer" continua abrindo o mesmo trailer direto. */
 async function ensurePlayable(item, episode=null){
   let src = episode?.src || item?.src || null;
   if (src) return { src, trailerKey: null, preview: false, provider: false, feat: null };
@@ -808,6 +808,19 @@ async function playItem(item, episode=null, opts={}){
   if (state.current?.item !== item || $("#playerOverlay").hidden) return; // usuário fechou durante a busca
   const src = opts.srcOverride || resolved.src || null;
   if (!src){
+    /* Sem arquivo deste título: o clique NUNCA cai na tela de conexão.
+       Abre o trailer oficial DESTE título já dentro do player rotulado. */
+    let key = episode?.youtubeKey || item.trailerKey || null;
+    if (!key && item.tmdbType){ try{ const det = await TMDB.getDetails(item); key = det.trailerKey || null; }catch(e){} }
+    if (key){
+      openPlayer({
+        title: item.title, kicker: item.category, youtubeKey: key,
+        sub: (episode ? `${episode.title} · ` : "") + "Trailer oficial (YouTube) — filme completo requer fonte conectada (＋ Conectar fonte)",
+        src: null, item, episode,
+        audioLang: opts.audioLang, subLang: opts.subLang, subOn: opts.subOn,
+      });
+      return;
+    }
     closePlayer();
     toast(`“${item.title}” ainda não tem fonte conectada. Conecte Xtream/M3U (＋ Conectar) para assistir a este título.`, 6000);
     openConnections("xtream");
@@ -1199,6 +1212,7 @@ function bindPlayerControls(){
   });
   $("#playerRetryBtn").addEventListener("click", () => { if (state.lastOpen) openPlayer(state.lastOpen); });
   $("#playerErrorBack").addEventListener("click", closePlayer);
+  $("#playerConnectBtn")?.addEventListener("click", () => openConnections("xtream"));
   video.addEventListener("play", () => $("#playPauseBtn").textContent = "❚❚");
   video.addEventListener("pause", () => { $("#playPauseBtn").textContent = "▶"; ov.classList.add("show-ui"); });
   // Spinner só enquanto realmente carrega — sai no primeiro frame. Durante
@@ -1628,7 +1642,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.11-21";
+const APP_VERSION = "2026.12.11-22";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
