@@ -711,9 +711,10 @@ function findPublicFeature(item){
     try{ docs = (await iaFetchJson(url)).response?.docs || []; }catch(e){}
     const wantKeys = titles.map(t => normTitleKey(t)).filter(Boolean);
     const normDocs = docs.filter(d => wantKeys.includes(normTitleKey(d.title)));
-    /* Ano informado pelo TMDB é obrigatório quando o doc tem ano: sem isso,
-       arquivos homônimos de outros conteúdos entravam como "deste título". */
-    const yearOk = normDocs.filter(d => !year || (d.year && Math.abs(Number(d.year) - year) <= 1));
+    /* Título exato é obrigatório. O ano só filtra quando o doc TEM ano
+       (muitos itens do archive.org não trazem o campo year): com ano
+       divergente, descarta; sem ano no doc, aceita pelo título exato. */
+    const yearOk = normDocs.filter(d => !year || !d.year || Math.abs(Number(d.year) - year) <= 1);
     for (const d of yearOk.slice(0, 4)){
       const picked = await iaPickFile(d.identifier, normTitleKey(d.title));
       if (picked) { item._iaFound = picked; return picked; }
@@ -828,7 +829,7 @@ async function playItem(item, episode=null, opts={}){
     if (seq !== playSeq) return;
     $("#playerLoading").style.display = "none";
     $("#playerErrorMsg").textContent = `“${item.title}” ainda não tem fonte conectada. Conecte Xtream/M3U (＋ Conectar fonte) para assistir ao conteúdo completo, ou volte e escolha outro título.`;
-    $("#playerError").hidden = false;
+    { const pe = $("#playerError"); pe.hidden = false; pe.style.display = ""; }
     return;
   }
   console.info(`[PLAYTV perf] fonte resolvida em ${Math.round(performance.now() - clickedAt)}ms`);
@@ -925,24 +926,37 @@ function ensureHls(){
 }
 function openPlayer({title, kicker, sub, src, item=null, episode=null, channel=null, live=false, audioMode, quality, audioLang, subLang, subOn, youtubeKey, loading=false}){
   closeDetail();
+  clearTimeout(state.watchdog); // toda abertura cancela o watchdog anterior
   const token = ++state.playToken;
   const alive = () => token === state.playToken && !$("#playerOverlay").hidden;
   state.current = { item, episode, channel };
   if (loading && !src){
     /* Abertura imediata enquanto a fonte resolve em segundo plano (playItem):
-       overlay + spinner na tela no mesmo frame do clique, sem esperar API. */
+       overlay + spinner na tela no mesmo frame do clique, sem esperar API.
+       Desarma qualquer watchdog anterior: ele não pode derrubar o painel de
+       erro por cima da busca em andamento. */
     state.sessionLangs = {
       audioLang: audioLang || state.prefs.audioLang || "pt",
       subLang: subLang || state.prefs.subLang || "pt",
       subOn: subOn !== undefined ? !!subOn : (audioMode ? audioMode === "legendado" : !!state.prefs.subOn),
     };
+    clearTimeout(state.watchdog);
+    /* Limpa o vídeo anterior na reutilização da aba: sem isso o src/dur do
+       caso anterior vazam para o novo player por cima da busca. */
+    destroyHls();
+    try{ video.pause(); }catch(e){}
+    video.removeAttribute("src");
+    while (video.firstChild) video.removeChild(video.firstChild);
+    { const yf0 = $("#ytFrame"); if (yf0){ yf0.hidden = true; yf0.removeAttribute("src"); } }
     const ov0 = $("#playerOverlay"); ov0.hidden = false; document.body.style.overflow = "hidden";
     ov0.classList.remove("yt-mode");
     $("#playerTitle").textContent = title;
     $("#playerKicker").textContent = "PLAYTV" + (kicker ? " · " + kicker : "");
     $("#playerSub").textContent = sub || "";
     $("#liveBadge").hidden = !live;
-    $("#playerError").hidden = true;
+    const pe = $("#playerError");
+    pe.hidden = true;
+    pe.style.display = "none"; // limpeza do painel anterior (nunca visível sobre a busca)
     $("#playerStatus").textContent = live ? "Sintonizando o canal…" : "Buscando o filme…";
     $("#playerLoading").style.display = "flex";
     $("#timeCurrent").textContent = "0:00"; $("#timeDuration").textContent = "0:00"; $("#seekBar").value = 0;
@@ -960,7 +974,7 @@ function openPlayer({title, kicker, sub, src, item=null, episode=null, channel=n
   $("#playerSub").textContent = sub || "";
   $("#liveBadge").hidden = !live;
   state.lastOpen = {title, kicker, sub, src, item, episode, channel, live, audioMode, quality, audioLang, subLang, subOn};
-  $("#playerError").hidden = true;
+  { const pe = $("#playerError"); pe.hidden = true; pe.style.display = "none"; }
   $("#playerStatus").textContent = live ? "Sintonizando o canal…" : "Preparando o stream…";
   $("#playerLoading").style.display = "flex";
   $("#subtitleBtn").setAttribute("aria-pressed", "false");
@@ -1009,7 +1023,7 @@ function openPlayer({title, kicker, sub, src, item=null, episode=null, channel=n
     $("#playerErrorMsg").textContent = channel
       ? "Este canal não respondeu — o stream pode estar offline ou bloqueado para reprodução no navegador (muitos provedores IPTV exigem CORS/app próprio). Tente outro canal."
       : "Este stream não respondeu. Verifique sua conexão com a internet e tente novamente.";
-    $("#playerError").hidden = false;
+    { const pe = $("#playerError"); pe.hidden = false; pe.style.display = ""; }
   };
   const retryOnce = () => {
     if (!alive()) return;
@@ -1021,11 +1035,15 @@ function openPlayer({title, kicker, sub, src, item=null, episode=null, channel=n
   };
   function armWatchdog(){
     clearTimeout(state.watchdog);
+    /* Arquivos grandes do archive.org podem demorar >8s para o primeiro
+       frame: se já há dados/metadata ou a rede está ativa, rearma em vez
+       de derrubar o painel de erro por cima da abertura. */
     state.watchdog = setTimeout(() => {
       if (!alive()) return;
       if (video.readyState >= 2 || !video.paused || video.currentTime > 0) return;
+      if (video.buffered.length || video.networkState === 2){ armWatchdog(); return; }
       (isHLS || retried) ? fail() : retryOnce();
-    }, 8000);
+    }, 20000);
   }
   // Retomada de progresso assim que a duração for conhecida
   const onMeta = () => {
@@ -1653,7 +1671,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.11-27";
+const APP_VERSION = "2026.12.11-32";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
