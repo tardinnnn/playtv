@@ -946,6 +946,7 @@ function openPlayer({title, kicker, sub, src, item=null, episode=null, channel=n
     destroyHls();
     try{ video.pause(); }catch(e){}
     video.removeAttribute("src");
+    try{ video.load(); }catch(e){} // zera readyState/duration/src do caso anterior
     while (video.firstChild) video.removeChild(video.firstChild);
     { const yf0 = $("#ytFrame"); if (yf0){ yf0.hidden = true; yf0.removeAttribute("src"); } }
     const ov0 = $("#playerOverlay"); ov0.hidden = false; document.body.style.overflow = "hidden";
@@ -1671,7 +1672,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.11-32";
+const APP_VERSION = "2026.12.11-33";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
