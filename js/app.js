@@ -98,11 +98,23 @@ function toast(msg, ms=3200){
 /* ═══════════════ Cartões ═══════════════ */
 /* Pré-resolução da fonte ao passar o mouse/focar a capa: quando o usuário
    clicar em Assistir, a URL já está pronta e o filme abre no mesmo instante. */
+const warmedHosts = new Set();
+function warmConn(url){
+  try{
+    if (!url) return;
+    const host = new URL(url).origin;
+    if (warmedHosts.has(host)) return;
+    warmedHosts.add(host);
+    const l = document.createElement("link");
+    l.rel = "preconnect"; l.href = host; l.crossOrigin = "anonymous";
+    document.head.appendChild(l);
+  }catch(e){}
+}
 function warmSource(item, episode=null){
   try{
     if (episode?.src || item?.src) return;
-    if (item?._iaFound) return;
-    findPublicFeature(item).catch(() => {}); // idempotente via _iaPromise
+    if (item?._iaFound){ warmConn(item._iaFound.url); return; }
+    findPublicFeature(item).then(found => { if (found) warmConn(found.url); }).catch(() => {}); // idempotente via _iaPromise
   }catch(e){}
 }
 function posterCard(item){
@@ -681,8 +693,9 @@ async function iaPickFile(identifier, expectTitle=null){
       files.sort((a, b) => score(b) - score(a));
       /* O <video> toca o arquivo sem CORS, mas um fetch de range é bloqueado
          pelo archive.org. Aceitamos só longa-metragem pela metadata
-         (duração + tamanho) e preferimos o menor arquivo: abre na hora. */
-      const longs = files.filter(f => (parseFloat(f.length) || 0) >= 600 && (+f.size || 0) >= 40 * 1024 * 1024);
+         (duração + tamanho) e preferimos o MENOR arquivo válido: o primeiro
+         byte chega muito mais rápido e o filme abre quase na hora. */
+      const longs = files.filter(f => (parseFloat(f.length) || 0) >= 600 && (+f.size || 0) >= 40 * 1024 * 1024 && !/trailer|teaser|preview|sample|clip/i.test(f.name || ""));
       longs.sort((a, b) => (+a.size || Infinity) - (+b.size || Infinity));
       const f = longs[0];
       if (f){
@@ -1672,7 +1685,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.11-33";
+const APP_VERSION = "2026.12.11-34";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
