@@ -725,17 +725,14 @@ function findPublicFeature(item){
      .catch(() => { item._iaChecked = true; item._iaPromise = null; item._iaFound = null; return null; });
   return item._iaPromise;
 }
-/* Ordem de reprodução do botão principal (nunca outro filme sob a capa):
-   1) fonte própria (item/episódio)  2) provedor conectado (Xtream)
-   3) arquivo completo em domínio público no Internet Archive, casado pelo
-      título original/localizado (+ ano quando disponível) — rotulado.
-   4) SEM fonte para ESTE título: trailer OFICIAL do próprio título no
-      player (rotulado como trailer), nunca a tela de conexão como bloqueio
-      e nunca outro filme. Conexão vira ação secundária dentro do player.
-   5) SEM trailer também: o player fica aberto com o painel de erro que
-      oferece Tentar novamente / Conectar fonte / Voltar — nunca fecha sozinho
-      caindo na tela de conexão.
-   O botão secundário "Trailer" continua abrindo o mesmo trailer direto. */
+/* Ordem de reprodução do botão principal (nunca trailer, nunca outro filme):
+   1) fonte própria (item/episódio)  2) provedor conectado (Xtream, casado
+      por título+original+ano)  3) arquivo completo em domínio público no
+      Internet Archive, casado por título exato (+ ano) — rotulado.
+   4) SEM fonte para ESTE título: o player fica aberto com o painel que
+      oferece Tentar novamente / Voltar / Conectar fonte — NUNCA abre o
+      trailer (isso é exclusivo do botão "Trailer"), nunca fecha sozinho
+      caindo na tela de conexão e nunca toca arquivo de outro conteúdo. */
 async function ensurePlayable(item, episode=null){
   let src = episode?.src || item?.src || null;
   if (src) return { src, trailerKey: null, preview: false, provider: false, feat: null };
@@ -751,8 +748,8 @@ async function ensurePlayable(item, episode=null){
 }
 /* Botões da ficha: Baixar só para arquivo DESTE título (fonte real, provedor
    casado ou longa público validado); Trailer só quando o TMDB tem trailer.
-   O clique em Assistir SEMPRE chama playItem (sem bloqueio prévio): a
-   resolução assíncrona encontra a fonte ou cai na tela de conexão. */
+   O clique em Assistir SEMPRE chama playItem: a resolução encontra a fonte
+   do próprio título ou mostra o painel do player (nunca a tela de conexão). */
 function updatePlayButtons(item){
   try{
     const dl = $("#detailDownload");
@@ -791,8 +788,10 @@ function showUI(){
   clearTimeout(uiTimer);
   uiTimer = setTimeout(() => { if (!video.paused) $("#playerOverlay").classList.remove("show-ui"); }, 3200);
 }
+let playSeq = 0;
 async function playItem(item, episode=null, opts={}){
   const clickedAt = performance.now();
+  const seq = ++playSeq;
   state.current = { item, episode, channel: null, srcOverride: opts.srcOverride || null };
   if (opts.forceTrailer){
     let key = episode?.youtubeKey || item.trailerKey || null;
@@ -817,25 +816,16 @@ async function playItem(item, episode=null, opts={}){
     loading: true,
   });
   const resolved = await ensurePlayable(item, episode);
-  if (state.current?.item !== item || $("#playerOverlay").hidden) return; // usuário fechou durante a busca
+  if (seq !== playSeq || state.current?.item !== item || $("#playerOverlay").hidden) return; // usuário fechou/trocou durante a busca
   const src = opts.srcOverride || resolved.src || null;
   if (!src){
-    /* Sem arquivo deste título: o clique NUNCA cai na tela de conexão.
-       Abre o trailer oficial DESTE título já dentro do player rotulado. */
-    let key = episode?.youtubeKey || item.trailerKey || null;
-    if (!key && item.tmdbType){ try{ const det = await TMDB.getDetails(item); key = det.trailerKey || null; }catch(e){} }
-    if (key){
-      openPlayer({
-        title: item.title, kicker: item.category, youtubeKey: key,
-        sub: (episode ? `${episode.title} · ` : "") + "Trailer oficial (YouTube) — filme completo requer fonte conectada (＋ Conectar fonte)",
-        src: null, item, episode,
-        audioLang: opts.audioLang, subLang: opts.subLang, subOn: opts.subOn,
-      });
-      return;
-    }
-    /* Sem fonte e sem trailer: fica no player com o painel de erro (que tem
-       Tentar novamente / Voltar / Conectar fonte) — nunca fechar sozinho e
-       nunca jogar a tela de conexão por cima do clique. */
+    /* Sem arquivo DESTE título: Assistir NUNCA abre trailer (isso fica só no
+       botão "Trailer"). Fica no player com o painel que oferece Tentar
+       novamente / Voltar / Conectar fonte — nunca fecha sozinho e nunca
+       joga a tela de conexão por cima do clique. O painel só aparece DEPOIS
+       de esgotada a resolução; enquanto um ensurePlayable mais novo estiver
+       em andamento (seq maior), este ramo nem roda. */
+    if (seq !== playSeq) return;
     $("#playerLoading").style.display = "none";
     $("#playerErrorMsg").textContent = `“${item.title}” ainda não tem fonte conectada. Conecte Xtream/M3U (＋ Conectar fonte) para assistir ao conteúdo completo, ou volte e escolha outro título.`;
     $("#playerError").hidden = false;
@@ -1663,7 +1653,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.11-25";
+const APP_VERSION = "2026.12.11-27";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
