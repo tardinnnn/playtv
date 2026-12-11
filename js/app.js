@@ -570,7 +570,7 @@ function renderEpisodes(item){
     epList.innerHTML = "";
     item.episodes.forEach((ep, i) => {
       const b = document.createElement("button"); b.className = "episode tv-focus";
-      const epKind = ep.src ? "" : " · prévia pública";
+      const epKind = ep.src ? "" : " · sem fonte conectada";
       b.innerHTML = `<span class="num">${i+1}</span><span class="ep-info"><strong>${escapeHTML(ep.title)}</strong><span>${escapeHTML(ep.duration||"")} · 🔊 ${langLabel(state.prefs.audioLang)}${state.prefs.subOn ? " · CC " + state.prefs.subLang.toUpperCase() : ""}${epKind}</span></span><span class="ep-play">▶</span>`;
       b.addEventListener("click", () => { state.detailEpisode = ep; playItem(item, ep); });
       epList.appendChild(b);
@@ -622,12 +622,12 @@ function providerSrcFor(item){
   }catch(e){}
   return null;
 }
-/* Ordem de reprodução do botão principal (nunca o trailer):
+/* Ordem de reprodução do botão principal (nunca o trailer, nunca outro filme):
    1) fonte própria (item/episódio)  2) provedor conectado (Xtream)
    3) longa-metragem público do Internet Archive SOMENTE quando o título
       bate exatamente (ex.: "Sintel") — rotulado na ficha e no player.
-   Sem fonte real para ESTE título, o botão principal abre a prévia pública
-   ROTULADA como tal (título real do arquivo), nunca outro filme sob a capa.
+   Sem fonte para ESTE título: retorna src null e o clique abre a tela de
+   conexão (＋ Conectar) — o app NUNCA toca um arquivo diferente sob a capa.
    O trailer fica EXCLUSIVAMENTE no botão secundário "Trailer". */
 async function ensurePlayable(item, episode=null){
   let src = episode?.src || item?.src || null;
@@ -640,8 +640,7 @@ async function ensurePlayable(item, episode=null){
     item._publicFeature = feat;
     return { src: iaUrl(feat), trailerKey: null, preview: false, provider: false, feat };
   }
-  const fallback = PUBLIC_FEATURES[0];
-  return { src: iaUrl(fallback), trailerKey: null, preview: true, provider: false, feat: fallback };
+  return { src: null, trailerKey: null, preview: false, provider: false, feat: null };
 }
 /* Botões da ficha: Baixar só para arquivo DESTE título (fonte real ou longa
    público casado); Trailer só quando o TMDB tem trailer. */
@@ -656,9 +655,17 @@ function updatePlayButtons(item){
     if (tr) tr.hidden = !item?.trailerKey;
   }catch(e){}
 }
+function hasOwnSource(item, episode=null){
+  if (!item) return false;
+  if (episode?.src || item.src) return true;
+  const prov = providerSrcFor(item);
+  if (prov?.src && !episode) return true;
+  if (prov?.seriesId && episode?.src) return true;
+  return !!publicFeatureFor(item);
+}
 function syncPlayState(item){
   const play = $("#detailPlay"); if (!play) return;
-  play.textContent = "▶ Assistir";
+  play.textContent = hasOwnSource(item, state.detailEpisode) ? "▶ Assistir" : "＋ Conectar para assistir";
   play.disabled = false;
 }
 function syncDetailFav(){
@@ -696,18 +703,18 @@ async function playItem(item, episode=null, opts={}){
   const resolved = await ensurePlayable(item, episode);
   const src = opts.srcOverride || resolved.src || null;
   if (!src){
-    openDetail(item, episode);
-    toast("Não foi possível carregar este título. Tente novamente.", 5000);
+    toast(`“${item.title}” ainda não tem fonte conectada. Conecte Xtream/M3U (＋ Conectar) para assistir a este título.`, 6000);
+    openConnections("xtream");
     return;
   }
   const featLabel = resolved.feat ? publicFeatureLabel(resolved.feat) : null;
   openPlayer({
-    title: resolved.preview ? resolved.feat.title : item.title,
-    kicker: resolved.preview ? "Prévia pública gratuita" : item.category,
+    title: item.title,
+    kicker: item.category,
     youtubeKey: null,
-    sub: (episode && !resolved.preview ? `${episode.title} · ` : "")
-      + (resolved.preview ? `${featLabel} — prévia pública rotulada (o título "${item.title}" não tem fonte conectada)` : featLabel || "")
-      + `${(episode && !resolved.preview) || featLabel ? " · " : ""}🔊 ${langLabel(opts.audioLang || state.prefs.audioLang)}${(opts.subOn !== undefined ? opts.subOn : state.prefs.subOn) ? " · CC " + String(opts.subLang || state.prefs.subLang || "pt").toUpperCase() : ""} · ${opts.quality && opts.quality!=="auto" ? opts.quality+"p" : "Qualidade automática"}${opts.offline ? " · 📴 Offline" : ""}`,
+    sub: (episode ? `${episode.title} · ` : "")
+      + (featLabel || "")
+      + `${episode || featLabel ? " · " : ""}🔊 ${langLabel(opts.audioLang || state.prefs.audioLang)}${(opts.subOn !== undefined ? opts.subOn : state.prefs.subOn) ? " · CC " + String(opts.subLang || state.prefs.subLang || "pt").toUpperCase() : ""} · ${opts.quality && opts.quality!=="auto" ? opts.quality+"p" : "Qualidade automática"}${opts.offline ? " · 📴 Offline" : ""}`,
     src,
     item, episode, audioMode: opts.audioMode, quality: opts.quality,
     audioLang: opts.audioLang, subLang: opts.subLang, subOn: opts.subOn,
@@ -1222,6 +1229,11 @@ function bindDetail(){
   $("#detailQuality").addEventListener("change", e => { state.prefs.quality = e.target.value; savePrefs(); });
   $("#detailPlay").addEventListener("click", async () => {
     const it = state.detailItem; if (!it) return;
+    if (!hasOwnSource(it, state.detailEpisode)){
+      toast(`“${it.title}” ainda não tem fonte conectada. Conecte Xtream/M3U (＋ Conectar) para assistir a este título.`, 6000);
+      openConnections("xtream");
+      return;
+    }
     await playItem(it, state.detailEpisode);
   });
   $("#detailFav").addEventListener("click", () => { if (state.detailItem) toggleFav(state.detailItem.id); });
@@ -1235,8 +1247,10 @@ function bindDetail(){
     const it = state.detailItem; if (!it) return;
     if (!it.src && !state.detailEpisode?.src){
       const resolved = await ensurePlayable(it, state.detailEpisode);
-      if (!resolved.src){ toast("Nenhum arquivo disponível para download neste título."); return; }
+      if (!resolved.src){ toast("Sem arquivo deste título para baixar. Conecte Xtream/M3U (＋ Conectar) para baixar o conteúdo real."); return; }
       if (resolved.provider) updatePlayButtons(it);
+      if (resolved.feat) it._publicFeature = resolved.feat;
+      if (!it.src && resolved.feat && !state.detailEpisode) it.src = resolved.src;
     }
     startDownload(it, state.detailEpisode, state.prefs.quality, {audioLang: state.prefs.audioLang, subLang: state.prefs.subLang, subOn: state.prefs.subOn});
   });
@@ -1478,7 +1492,7 @@ function bindTvRemote(){
 
 /* Versão do app: quando ela aumenta, limpamos cache/service worker antigos
    automaticamente — ninguém fica preso na versão velha (sem botão de play). */
-const APP_VERSION = "2026.12.09-17";
+const APP_VERSION = "2026.12.11-18";
 function purgeStaleCaches(){
   try{
     if (localStorage.getItem("playtv_app_version") === APP_VERSION) return;
