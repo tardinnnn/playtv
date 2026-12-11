@@ -1296,8 +1296,11 @@ function updateConnectionUI(){
   const dx = $("#xtDisconnectBtn"); if (dx) dx.hidden = !(window.Xtream && Xtream.connected());
   const ki = $("#tmdbKeyInput");
   if (ki && window.TMDB){
-    if (TMDB.storedKey && TMDB.storedKey()) ki.placeholder = "Chave salva neste navegador ✓";
-    else if (TMDB.connected()) ki.placeholder = "Chave do criador já embutida ✓ — cole outra apenas para substituir";
+    const emb = TMDB.embeddedKey ? TMDB.embeddedKey() : "";
+    const stored = TMDB.storedKey ? TMDB.storedKey() : "";
+    if (stored && stored !== emb){ ki.value = stored; ki.placeholder = "Chave salva neste navegador ✓"; }
+    else if (emb && TMDB.connected()){ ki.value = emb; ki.placeholder = "Chave do criador já incluída ✓ — cole outra apenas para substituir"; }
+    else if (TMDB.connected()) ki.placeholder = "Chave salva neste navegador ✓";
     else ki.placeholder = "Cole sua chave v3 ou token v4";
   }
   if (window.Xtream && Xtream.cfg){
